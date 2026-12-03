@@ -652,7 +652,7 @@ class PressPrimer_Assignment_Admin {
 						&& current_user_can( 'manage_options' )
 						&& $optin_available
 						&& PressPrimer_Assignment_Email_Optin_Service::is_eligible( $user_id, 'dashboard-card' ),
-					'privacyUrl' => 'https://pressprimer.com/privacy/',
+					'privacyUrl' => 'https://pressprimer.com/privacy-policy/',
 				],
 			]
 		);

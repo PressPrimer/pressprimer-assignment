@@ -189,8 +189,8 @@ This plugin offers an optional free email course for teachers and administrators
 * **When:** Only on an explicit opt-in submission. No request is ever made automatically — no telemetry, no activation pings, no environment data.
 * **What data:** The typed email address and a tag naming which screen the form was on. Nothing else.
 * **Unsubscribing:** Every email includes an unsubscribe link, honored immediately.
-* **Terms of Service:** https://pressprimer.com/terms/
-* **Privacy Policy:** https://pressprimer.com/privacy/
+* **Terms of Service:** https://pressprimer.com/terms-conditions/
+* **Privacy Policy:** https://pressprimer.com/privacy-policy/
 
 Dismissing the offer is remembered permanently and is stored only on your own site.
 
