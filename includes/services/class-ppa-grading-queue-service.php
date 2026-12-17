@@ -204,6 +204,28 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 		// Enrich rows with user data.
 		$items = self::enrich_with_user_data( $rows );
 
+		/**
+		 * Filters a row in the grading queue list before rendering.
+		 *
+		 * Addons can rewrite identity fields (`student_name`, `student_email`,
+		 * `user_id`) and set `is_anonymous = true` to signal that the row
+		 * should render without identity-revealing affordances. Mirrors the
+		 * submissions-list filter; used by the Enterprise addon to apply
+		 * per-assignment anonymous grading masking.
+		 *
+		 * Applied here, before the search, so every consumer (the wp-admin
+		 * list and the REST queue) gets masked rows and a name search can't
+		 * single out an anonymized submission.
+		 *
+		 * @since 2.1.0
+		 * @since 2.2.5 Applied in the queue service instead of the list table.
+		 *
+		 * @param object $item Grading queue row object.
+		 */
+		foreach ( $items as $i => $item ) {
+			$items[ $i ] = apply_filters( 'pressprimer_assignment_grading_queue_row', $item );
+		}
+
 		// Post-query search filter (searches user display_name and email).
 		if ( ! empty( $args['search'] ) ) {
 			$search_lower = strtolower( sanitize_text_field( $args['search'] ) );

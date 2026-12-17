@@ -530,6 +530,13 @@ class PressPrimer_Assignment_REST_Submissions {
 			$rows = [];
 		}
 
+		// Same per-row filter the wp-admin submissions list applies, so
+		// add-ons mask identity here too (Enterprise anonymous grading).
+		/** This filter is documented in includes/admin/class-ppa-admin-submissions.php */
+		foreach ( $rows as $i => $row ) {
+			$rows[ $i ] = apply_filters( 'pressprimer_assignment_submissions_list_row', $row );
+		}
+
 		// Format rows.
 		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
 		$items       = array_map(
@@ -557,6 +564,7 @@ class PressPrimer_Assignment_REST_Submissions {
 						: '',
 					'student_name'          => $row->student_name ?: __( 'Unknown', 'pressprimer-assignment' ),
 					'student_email'         => $row->student_email ?: '',
+					'is_anonymous'          => ! empty( $row->is_anonymous ),
 					'assignment_title'      => $row->assignment_title ?: '',
 					'max_points'            => (float) $row->max_points,
 					'passing_score'         => (float) $row->passing_score,
