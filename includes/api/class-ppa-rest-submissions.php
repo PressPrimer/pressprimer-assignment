@@ -1188,6 +1188,26 @@ class PressPrimer_Assignment_REST_Submissions {
 		/** This filter is documented in includes/services/class-ppa-file-service.php */
 		$filename = apply_filters( 'pressprimer_assignment_file_download_filename', $file->original_filename, $file );
 
+		// Downloads through this route are grader downloads; record them
+		// the way the frontend serve path does so audit logs see them.
+		// Inline views (the document viewer) are not downloads.
+		if ( 'attachment' === $disposition ) {
+			/** This action is documented in includes/services/class-ppa-file-service.php */
+			do_action( 'pressprimer_assignment_file_downloaded', $file_id, $file->submission_id, $file );
+
+			do_action(
+				'pressprimer_assignment_log_event',
+				'file.downloaded',
+				'file',
+				$file_id,
+				[
+					'submission_id' => $file->submission_id,
+					'downloader_id' => get_current_user_id(),
+					'file_name'     => $file->original_filename,
+				]
+			);
+		}
+
 		// A substituted copy's size can differ from the stored original's.
 		$content_length = file_exists( $serve_path ) ? filesize( $serve_path ) : $file->file_size;
 
