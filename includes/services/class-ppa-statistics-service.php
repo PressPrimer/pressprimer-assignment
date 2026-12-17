@@ -882,7 +882,7 @@ class PressPrimer_Assignment_Statistics_Service {
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from assignment IDs + per_page.
 			$wpdb->prepare(
 				"SELECT s.id, s.assignment_id, s.user_id, s.status,
-					s.score, s.max_points_at_grading, s.submitted_at, s.text_content, s.file_count,
+					s.score, s.max_points_at_grading, s.passed, s.submitted_at, s.text_content, s.file_count,
 					a.title AS assignment_title, a.max_points
 				FROM {$submissions_table} s
 				INNER JOIN {$assignments_table} a ON s.assignment_id = a.id
@@ -910,7 +910,11 @@ class PressPrimer_Assignment_Statistics_Service {
 				$passed        = null;
 				if ( null !== $row->score && $effective_max > 0 ) {
 					$score_percent = round( ( (float) $row->score / $effective_max ) * 100, 1 );
-					$passed        = (float) $row->score >= ( $effective_max * 0.6 ); // Default 60% pass.
+				}
+				// The result stored at grading time: the assignment's own
+				// passing score, after any add-on filters.
+				if ( null !== $row->passed ) {
+					$passed = (bool) $row->passed;
 				}
 
 				// Determine submission type.
