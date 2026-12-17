@@ -678,13 +678,13 @@ class PressPrimer_Assignment_REST_Submissions {
 				'graded_at'                               => $submission->graded_at,
 				'returned_at'                             => $submission->returned_at,
 				'formatted_date'                          => $submission->submitted_at
-					? wp_date( $date_format, strtotime( $submission->submitted_at ) )
+					? wp_date( $date_format, strtotime( $submission->submitted_at . ' UTC' ) )
 					: '',
 				'formatted_graded_at'                     => $submission->graded_at
-					? wp_date( $date_format, strtotime( $submission->graded_at ) )
+					? wp_date( $date_format, strtotime( $submission->graded_at . ' UTC' ) )
 					: '',
 				'formatted_returned_at'                   => $submission->returned_at
-					? wp_date( $date_format, strtotime( $submission->returned_at ) )
+					? wp_date( $date_format, strtotime( $submission->returned_at . ' UTC' ) )
 					: '',
 				'submission_number'                       => (int) $submission->submission_number,
 				'score'                                   => null !== $submission->score ? (float) $submission->score : null,

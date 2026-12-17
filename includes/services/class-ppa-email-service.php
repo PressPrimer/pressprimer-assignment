@@ -82,7 +82,7 @@ class PressPrimer_Assignment_Email_Service {
 			'{assignment_title}' => $assignment->title,
 			'{date}'             => wp_date(
 				get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
-				strtotime( $submission->submitted_at )
+				strtotime( $submission->submitted_at . ' UTC' )
 			),
 			'{site_name}'        => get_bloginfo( 'name' ),
 			'{view_url}'         => self::build_button_html(
@@ -159,7 +159,7 @@ class PressPrimer_Assignment_Email_Service {
 			'{passed}'           => $passed_text,
 			'{date}'             => wp_date(
 				get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
-				strtotime( $submission->submitted_at )
+				strtotime( $submission->submitted_at . ' UTC' )
 			),
 			'{site_name}'        => get_bloginfo( 'name' ),
 			'{score_summary}'    => self::build_score_summary_html( $submission, $assignment ),
@@ -252,7 +252,7 @@ class PressPrimer_Assignment_Email_Service {
 			'{assignment_title}' => $assignment->title,
 			'{date}'             => wp_date(
 				get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
-				strtotime( $submission->submitted_at )
+				strtotime( $submission->submitted_at . ' UTC' )
 			),
 			'{site_name}'        => get_bloginfo( 'name' ),
 			'{grade_url}'        => self::build_button_html(
