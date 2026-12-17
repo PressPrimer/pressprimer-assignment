@@ -251,12 +251,17 @@ class PressPrimer_Assignment_Privacy {
 	 * Erase personal data for a user
 	 *
 	 * Removes all submissions, uploaded files (both database records
-	 * and physical files on disk), and associated metadata.
+	 * and physical files on disk), and associated metadata. Fires the
+	 * standard file and submission deletion actions so add-ons remove
+	 * the data they keep for them.
 	 *
 	 * @since 1.0.0
+	 * @since 2.2.5 Fires the deletion actions; reads each batch from the start.
 	 *
 	 * @param string $email_address User email address.
-	 * @param int    $page          Page number for batched processing.
+	 * @param int    $page          Page number (unused: each batch is
+	 *                              deleted, so every request reads the
+	 *                              first remaining batch).
 	 * @return array Erasure response with status keys.
 	 */
 	public static function erase_submissions( $email_address, $page = 1 ) {
@@ -275,25 +280,25 @@ class PressPrimer_Assignment_Privacy {
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
 		$files_table       = $wpdb->prefix . 'ppa_submission_files';
 		$items_removed     = 0;
-		$offset            = ( $page - 1 ) * self::BATCH_SIZE;
 
-		// Get a batch of submissions for this user.
+		// Get the next batch of submissions for this user. Every batch is
+		// deleted before the next request, so each page reads from the
+		// start: an offset would skip rows that moved up.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$submissions = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id FROM {$submissions_table}
+				"SELECT id, assignment_id FROM {$submissions_table}
 				WHERE user_id = %d
 				ORDER BY id ASC
-				LIMIT %d OFFSET %d",
+				LIMIT %d",
 				$user->ID,
-				self::BATCH_SIZE,
-				$offset
+				self::BATCH_SIZE
 			)
 		);
 
 		if ( empty( $submissions ) ) {
 			return [
-				'items_removed'  => 0 === $offset ? false : true,
+				'items_removed'  => false,
 				'items_retained' => false,
 				'messages'       => [],
 				'done'           => true,
@@ -330,6 +335,13 @@ class PressPrimer_Assignment_Privacy {
 				[ '%d' ]
 			);
 
+			// Let add-ons remove what they keep per file (annotations,
+			// watermarked copies).
+			foreach ( $files as $file ) {
+				/** This action is documented in includes/models/class-ppa-submission-file.php */
+				do_action( 'pressprimer_assignment_file_deleted', (int) $file->id, (int) $submission->id );
+			}
+
 			// Delete the submission record.
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$wpdb->delete(
@@ -337,6 +349,11 @@ class PressPrimer_Assignment_Privacy {
 				[ 'id' => $submission->id ],
 				[ '%d' ]
 			);
+
+			// Let add-ons remove what they keep per submission (rubric
+			// grades, AI suggestions, plagiarism results).
+			/** This action is documented in includes/models/class-ppa-submission.php */
+			do_action( 'pressprimer_assignment_submission_deleted', (int) $submission->id, (int) $submission->assignment_id, (int) $user->ID );
 
 			++$items_removed;
 		}
