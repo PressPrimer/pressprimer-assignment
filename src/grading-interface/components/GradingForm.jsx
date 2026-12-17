@@ -197,7 +197,18 @@ const GradingForm = ( { submissionId } ) => {
 			setSubmission( data.submission );
 			setAssignment( data.assignment );
 			setFiles( data.files );
-			setScore( data.submission.score );
+			// The score field takes the raw score: grade() applies the late
+			// penalty on every save. The stored score is the final, so a
+			// penalized grade loads its stored raw score instead — loading
+			// the final would deduct the penalty a second time on re-save.
+			const latePenalty = data.submission.late_penalty;
+			setScore(
+				latePenalty &&
+					latePenalty.raw_score !== null &&
+					latePenalty.raw_score !== undefined
+					? parseFloat( latePenalty.raw_score )
+					: data.submission.score
+			);
 			setFeedback( data.submission.feedback || '' );
 			setCurrentStatus( data.submission.status );
 			setSiblings( data.siblings );
@@ -1047,7 +1058,18 @@ const GradingForm = ( { submissionId } ) => {
 									}
 									onTotalChange={ ( total ) => {
 										setScore( total );
-										setHasChanges( true );
+										// The panel also reports its total once
+										// on load, matching the saved grade.
+										// Only a different total is an unsaved
+										// change; marking the load as one made
+										// the auto-save re-grade the submission.
+										if (
+											score === null ||
+											score === undefined ||
+											Math.abs( total - score ) > 0.001
+										) {
+											setHasChanges( true );
+										}
 									} }
 									onScoresChange={ ( scores ) => {
 										setRubricScores( scores );

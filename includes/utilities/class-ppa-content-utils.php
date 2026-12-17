@@ -25,6 +25,35 @@ if ( ! defined( 'ABSPATH' ) ) {
 class PressPrimer_Assignment_Content_Utils {
 
 	/**
+	 * Format a points value for display.
+	 *
+	 * Whole numbers show without decimals ("8"), fractional values keep
+	 * up to two ("7.5", "7.25"), so a 7.5 score is never shown as 8.
+	 *
+	 * @since 2.2.5
+	 *
+	 * @param float|int|string|null $value Points value.
+	 * @return string Localized number.
+	 */
+	public static function format_points( $value ) {
+		$value = round( (float) $value, 2 );
+
+		if ( 0.0 === fmod( $value, 1 ) ) {
+			return number_format_i18n( $value, 0 );
+		}
+
+		// Two decimals, then drop a trailing zero: 7.50 → 7.5.
+		$formatted = number_format_i18n( $value, 2 );
+		$decimal   = isset( $GLOBALS['wp_locale'] ) ? $GLOBALS['wp_locale']->number_format['decimal_point'] : '.';
+
+		if ( '' !== $decimal && false !== strpos( $formatted, $decimal ) ) {
+			$formatted = rtrim( $formatted, '0' );
+		}
+
+		return $formatted;
+	}
+
+	/**
 	 * Strip trailing empty paragraphs from rich text content.
 	 *
 	 * TinyMCE inserts a trailing `<p></p>` (variants: `<p>&nbsp;</p>`,

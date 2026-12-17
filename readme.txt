@@ -2,8 +2,8 @@
 Contributors: pressprimer
 Tags: assignment, grading, education, lms, learndash
 Requires at least: 6.4
-Tested up to: 7.1
-Stable tag: 2.2.4
+Tested up to: 7.2
+Stable tag: 2.2.5
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -189,8 +189,8 @@ This plugin offers an optional free email course for teachers and administrators
 * **When:** Only on an explicit opt-in submission. No request is ever made automatically — no telemetry, no activation pings, no environment data.
 * **What data:** The typed email address and a tag naming which screen the form was on. Nothing else.
 * **Unsubscribing:** Every email includes an unsubscribe link, honored immediately.
-* **Terms of Service:** https://pressprimer.com/terms/
-* **Privacy Policy:** https://pressprimer.com/privacy/
+* **Terms of Service:** https://pressprimer.com/terms-conditions/
+* **Privacy Policy:** https://pressprimer.com/privacy-policy/
 
 Dismissing the offer is remembered permanently and is stored only on your own site.
 
@@ -263,6 +263,18 @@ Yes, with the School add-on. PressPrimer Assignment can emit Experience API (xAP
 5. Assignment text editor with autosave and formatting controls
 
 == Changelog ==
+
+= 2.2.5 =
+* Fixed: Re-saving a late submission's grade no longer takes the late penalty off a second time
+* Fixed: Opening a submission graded with an Educator rubric no longer re-saves its grade after 30 seconds
+* Fixed: Saving an assignment no longer resets its theme to Default, turns off AI auto-grade when that option isn't shown, or changes a passing score of 0 to 60
+* Fixed: Erasing a student's personal data now removes all of their submissions, plus the data PressPrimer add-ons keep for them
+* Fixed: With Enterprise anonymous grading, student names are now hidden in every submission list, including the REST API
+* Fixed: Grader downloads are now recorded in the Enterprise audit log
+* Fixed: Scores with decimals, such as 7.5, now show as given instead of rounded
+* Fixed: The dashboard's recent submissions and the submission detail page now show each submission's actual pass or fail result
+* Fixed: Submission dates in emails always show in the site's time zone
+* Fixed: The privacy policy and terms links point to their current pages
 
 = 2.2.4 =
 * Fixed: Assignments now appear on LearnDash lessons and topics that use the Modern UI

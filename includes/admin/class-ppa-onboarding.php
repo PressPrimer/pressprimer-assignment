@@ -498,7 +498,7 @@ class PressPrimer_Assignment_Onboarding {
 			'emailOptin'    => [
 				'eligible'   => class_exists( 'PressPrimer_Assignment_Email_Optin_Service' )
 					&& PressPrimer_Assignment_Email_Optin_Service::is_eligible( get_current_user_id(), 'wizard' ),
-				'privacyUrl' => 'https://pressprimer.com/privacy/',
+				'privacyUrl' => 'https://pressprimer.com/privacy-policy/',
 			],
 			// The 10-submission milestone prompt (011): threshold-triggered
 			// and admin-only (the gate lives in the service, which also

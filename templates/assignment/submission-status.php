@@ -199,8 +199,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 					sprintf(
 						/* translators: %1$s: score, %2$s: max points */
 						__( '%1$s / %2$s', 'pressprimer-assignment' ),
-						number_format_i18n( $submission->score, 0 ),
-						number_format_i18n( $ppa_max_points, 0 )
+						PressPrimer_Assignment_Content_Utils::format_points( $submission->score ),
+						PressPrimer_Assignment_Content_Utils::format_points( $ppa_max_points )
 					)
 				);
 				?>
@@ -346,8 +346,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 										sprintf(
 											/* translators: %1$s: score, %2$s: max points */
 											__( '%1$s / %2$s', 'pressprimer-assignment' ),
-											number_format_i18n( $prev->score, 0 ),
-											number_format_i18n( $ppa_prev_max_points, 0 )
+											PressPrimer_Assignment_Content_Utils::format_points( $prev->score ),
+											PressPrimer_Assignment_Content_Utils::format_points( $ppa_prev_max_points )
 										)
 									);
 									?>

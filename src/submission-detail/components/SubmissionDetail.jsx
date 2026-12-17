@@ -202,8 +202,13 @@ const SubmissionDetail = ( { submissionId } ) => {
 		submission.max_points_at_grading !== undefined
 			? submission.max_points_at_grading
 			: assignment && assignment.max_points;
+	// Use the result stored at grading time, which already reflects the
+	// passing score and any add-on that adjusts it, rather than comparing
+	// in the browser. Older rows without one fall back to the comparison.
 	const passing =
-		score !== null && assignment && score >= assignment.passing_score;
+		submission.passed !== null && submission.passed !== undefined
+			? Boolean( submission.passed )
+			: score !== null && assignment && score >= assignment.passing_score;
 	const percentage =
 		score !== null && effectiveMaxPoints > 0
 			? Math.round( ( score / effectiveMaxPoints ) * 100 )

@@ -126,8 +126,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 												sprintf(
 													/* translators: %1$s: score, %2$s: max points */
 													__( '%1$s / %2$s', 'pressprimer-assignment' ),
-													number_format_i18n( $item->submission->score, 0 ),
-													number_format_i18n( $ppa_max_points, 0 )
+													PressPrimer_Assignment_Content_Utils::format_points( $item->submission->score ),
+													PressPrimer_Assignment_Content_Utils::format_points( $ppa_max_points )
 												)
 											);
 											?>

@@ -909,7 +909,7 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 			return '&#8212;';
 		}
 
-		$timestamp = strtotime( $item->submitted_at );
+		$timestamp = strtotime( $item->submitted_at . ' UTC' );
 		$time_diff = time() - $timestamp;
 
 		if ( $time_diff < DAY_IN_SECONDS ) {

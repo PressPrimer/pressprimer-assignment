@@ -530,6 +530,13 @@ class PressPrimer_Assignment_REST_Submissions {
 			$rows = [];
 		}
 
+		// Same per-row filter the wp-admin submissions list applies, so
+		// add-ons mask identity here too (Enterprise anonymous grading).
+		/** This filter is documented in includes/admin/class-ppa-admin-submissions.php */
+		foreach ( $rows as $i => $row ) {
+			$rows[ $i ] = apply_filters( 'pressprimer_assignment_submissions_list_row', $row );
+		}
+
 		// Format rows.
 		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
 		$items       = array_map(
@@ -557,6 +564,7 @@ class PressPrimer_Assignment_REST_Submissions {
 						: '',
 					'student_name'          => $row->student_name ?: __( 'Unknown', 'pressprimer-assignment' ),
 					'student_email'         => $row->student_email ?: '',
+					'is_anonymous'          => ! empty( $row->is_anonymous ),
 					'assignment_title'      => $row->assignment_title ?: '',
 					'max_points'            => (float) $row->max_points,
 					'passing_score'         => (float) $row->passing_score,
@@ -670,13 +678,13 @@ class PressPrimer_Assignment_REST_Submissions {
 				'graded_at'                               => $submission->graded_at,
 				'returned_at'                             => $submission->returned_at,
 				'formatted_date'                          => $submission->submitted_at
-					? wp_date( $date_format, strtotime( $submission->submitted_at ) )
+					? wp_date( $date_format, strtotime( $submission->submitted_at . ' UTC' ) )
 					: '',
 				'formatted_graded_at'                     => $submission->graded_at
-					? wp_date( $date_format, strtotime( $submission->graded_at ) )
+					? wp_date( $date_format, strtotime( $submission->graded_at . ' UTC' ) )
 					: '',
 				'formatted_returned_at'                   => $submission->returned_at
-					? wp_date( $date_format, strtotime( $submission->returned_at ) )
+					? wp_date( $date_format, strtotime( $submission->returned_at . ' UTC' ) )
 					: '',
 				'submission_number'                       => (int) $submission->submission_number,
 				'score'                                   => null !== $submission->score ? (float) $submission->score : null,
@@ -1179,6 +1187,26 @@ class PressPrimer_Assignment_REST_Submissions {
 
 		/** This filter is documented in includes/services/class-ppa-file-service.php */
 		$filename = apply_filters( 'pressprimer_assignment_file_download_filename', $file->original_filename, $file );
+
+		// Downloads through this route are grader downloads; record them
+		// the way the frontend serve path does so audit logs see them.
+		// Inline views (the document viewer) are not downloads.
+		if ( 'attachment' === $disposition ) {
+			/** This action is documented in includes/services/class-ppa-file-service.php */
+			do_action( 'pressprimer_assignment_file_downloaded', $file_id, $file->submission_id, $file );
+
+			do_action(
+				'pressprimer_assignment_log_event',
+				'file.downloaded',
+				'file',
+				$file_id,
+				[
+					'submission_id' => $file->submission_id,
+					'downloader_id' => get_current_user_id(),
+					'file_name'     => $file->original_filename,
+				]
+			);
+		}
 
 		// A substituted copy's size can differ from the stored original's.
 		$content_length = file_exists( $serve_path ) ? filesize( $serve_path ) : $file->file_size;

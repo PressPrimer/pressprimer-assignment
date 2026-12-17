@@ -124,7 +124,12 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 				theme: assignmentData.theme || 'default',
 				submission_type: assignmentData.submission_type || 'file',
 				max_points: parseFloat( assignmentData.max_points ) || 100,
-				passing_score: parseFloat( assignmentData.passing_score ) || 60,
+				// A passing score of 0 is valid; only a missing value falls back.
+				passing_score: Number.isFinite(
+					parseFloat( assignmentData.passing_score )
+				)
+					? parseFloat( assignmentData.passing_score )
+					: 60,
 				allow_resubmission: allowResub,
 				max_resubmissions: isNaN( maxResub ) ? 1 : maxResub,
 				notification_email: assignmentData.notification_email || '',
@@ -262,9 +267,15 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 				max_resubmissions: values.allow_resubmission
 					? values.max_resubmissions
 					: 0,
-				ai_auto_grade: values.ai_auto_grade ? 1 : 0,
 				categories: selectedCategories,
 			};
+
+			// The auto-grade checkbox only renders when School has a
+			// configured AI provider. Send it only when it was on screen,
+			// so saving without it never switches auto-grade off.
+			if ( undefined !== values.ai_auto_grade ) {
+				payload.ai_auto_grade = values.ai_auto_grade ? 1 : 0;
+			}
 
 			// The config is sent for the penalty policy ("late by up to X
 			// days, deduct Y%, closed after X") and for accept (optional
@@ -555,7 +566,11 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 						theme: 'default',
 						submission_type: 'file',
 						max_points: 100,
-						passing_score: defaults.passing_score || 60,
+						passing_score: Number.isFinite(
+							parseFloat( defaults.passing_score )
+						)
+							? parseFloat( defaults.passing_score )
+							: 60,
 						allow_resubmission: false,
 						max_resubmissions: 1,
 						notification_email: '',

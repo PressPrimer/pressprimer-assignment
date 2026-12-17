@@ -606,13 +606,13 @@ class PressPrimer_Assignment_Assignment_Renderer {
 			<?php if ( ! empty( $display['show_max_points'] ) && $assignment->max_points > 0 ) : ?>
 				<div class="ppa-meta-item">
 					<span class="ppa-meta-label"><?php esc_html_e( 'Points', 'pressprimer-assignment' ); ?></span>
-					<span class="ppa-meta-value"><?php echo esc_html( number_format_i18n( $assignment->max_points, 0 ) ); ?></span>
+					<span class="ppa-meta-value"><?php echo esc_html( PressPrimer_Assignment_Content_Utils::format_points( $assignment->max_points ) ); ?></span>
 				</div>
 
 				<?php if ( $assignment->passing_score > 0 ) : ?>
 					<div class="ppa-meta-item">
 						<span class="ppa-meta-label"><?php esc_html_e( 'Passing Score', 'pressprimer-assignment' ); ?></span>
-						<span class="ppa-meta-value"><?php echo esc_html( number_format_i18n( $assignment->passing_score, 0 ) ); ?></span>
+						<span class="ppa-meta-value"><?php echo esc_html( PressPrimer_Assignment_Content_Utils::format_points( $assignment->passing_score ) ); ?></span>
 					</div>
 				<?php endif; ?>
 			<?php endif; ?>
