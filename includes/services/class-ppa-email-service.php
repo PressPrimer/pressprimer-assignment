@@ -154,8 +154,8 @@ class PressPrimer_Assignment_Email_Service {
 			'{first_name}'       => $first_name,
 			'{student_name}'     => $user->display_name,
 			'{assignment_title}' => $assignment->title,
-			'{score}'            => number_format_i18n( (float) $submission->score ),
-			'{max_points}'       => number_format_i18n( (float) $assignment->max_points ),
+			'{score}'            => PressPrimer_Assignment_Content_Utils::format_points( $submission->score ),
+			'{max_points}'       => PressPrimer_Assignment_Content_Utils::format_points( $assignment->max_points ),
 			'{passed}'           => $passed_text,
 			'{date}'             => wp_date(
 				get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
@@ -649,8 +649,8 @@ Your instructor has provided feedback. Click the button below to view your compl
 			? __( 'PASSED', 'pressprimer-assignment' )
 			: __( 'DID NOT PASS', 'pressprimer-assignment' );
 
-		$score_display = number_format_i18n( (float) $submission->score )
-			. ' / ' . number_format_i18n( (float) $assignment->max_points );
+		$score_display = PressPrimer_Assignment_Content_Utils::format_points( $submission->score )
+			. ' / ' . PressPrimer_Assignment_Content_Utils::format_points( $assignment->max_points );
 
 		$html  = '<div style="background-color: ' . esc_attr( $passed_bg ) . '; border: 2px solid ' . esc_attr( $passed_color ) . '; border-radius: 8px; padding: 20px; text-align: center; margin: 20px 0;">';
 		$html .= '<div style="font-size: 36px; font-weight: 700; color: #1a1a1a; margin: 0 0 10px;">' . esc_html( $score_display ) . '</div>';

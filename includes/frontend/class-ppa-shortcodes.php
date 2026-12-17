@@ -378,7 +378,7 @@ class PressPrimer_Assignment_Shortcodes {
 		if ( ! empty( $display['show_max_points'] ) && $assignment->max_points > 0 ) {
 			$html .= '<div class="ppa-assignment-meta">';
 			$html .= '<span class="ppa-meta-label">' . esc_html__( 'Max Points:', 'pressprimer-assignment' ) . '</span> ';
-			$html .= '<span class="ppa-meta-value">' . esc_html( number_format_i18n( $assignment->max_points, 0 ) ) . '</span>';
+			$html .= '<span class="ppa-meta-value">' . esc_html( PressPrimer_Assignment_Content_Utils::format_points( $assignment->max_points ) ) . '</span>';
 			$html .= '</div>';
 		}
 
@@ -449,7 +449,7 @@ class PressPrimer_Assignment_Shortcodes {
 
 				if ( ! empty( $display['show_score'] ) && null !== $submission->score ) {
 					$html .= ' <span class="ppa-submission-score">';
-					$html .= esc_html( number_format_i18n( $submission->score, 1 ) );
+					$html .= esc_html( PressPrimer_Assignment_Content_Utils::format_points( $submission->score ) );
 					$html .= '</span>';
 				}
 
