@@ -475,6 +475,7 @@ class PressPrimer_Assignment_Admin_Assignments {
 					'notification_email'    => $assignment->notification_email ?? '',
 					'submission_type'       => $assignment->submission_type,
 					'status'                => $assignment->status,
+					'theme'                 => $assignment->theme ? $assignment->theme : 'default',
 					'ai_auto_grade'         => (int) $assignment->ai_auto_grade,
 					'categories'            => $category_ids,
 					// Due date in site-local time for the editor's picker;
