@@ -16,7 +16,7 @@
         "ext-xml": "*",
         "ext-zip": "*",
         "henck/rtf-to-html": "^1.3",
-        "smalot/pdfparser": "2.12.5"
+        "smalot/pdfparser": "2.15.0"
     },
     "require-dev": {
         "dealerdirect/phpcodesniffer-composer-installer": "*",

@@ -275,6 +275,7 @@ Yes, with the School add-on. PressPrimer Assignment can emit Experience API (xAP
 * Fixed: The dashboard's recent submissions and the submission detail page now show each submission's actual pass or fail result
 * Fixed: Submission dates in emails always show in the site's time zone
 * Fixed: The privacy policy and terms links point to their current pages
+* Fixed: Updated the PDF text library to fix two issues where a specially crafted PDF could stall or crash text extraction
 
 = 2.2.4 =
 * Fixed: Assignments now appear on LearnDash lessons and topics that use the Modern UI
