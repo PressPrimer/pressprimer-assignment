@@ -1058,7 +1058,18 @@ const GradingForm = ( { submissionId } ) => {
 									}
 									onTotalChange={ ( total ) => {
 										setScore( total );
-										setHasChanges( true );
+										// The panel also reports its total once
+										// on load, matching the saved grade.
+										// Only a different total is an unsaved
+										// change; marking the load as one made
+										// the auto-save re-grade the submission.
+										if (
+											score === null ||
+											score === undefined ||
+											Math.abs( total - score ) > 0.001
+										) {
+											setHasChanges( true );
+										}
 									} }
 									onScoresChange={ ( scores ) => {
 										setRubricScores( scores );
