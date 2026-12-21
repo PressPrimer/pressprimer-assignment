@@ -41,6 +41,9 @@ if ( file_exists( PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'vendor/autoload.php' ) )
 require_once PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'includes/class-ppa-autoloader.php';
 PressPrimer_Assignment_Autoloader::register();
 
+// Public helper functions for add-ons
+require_once PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'includes/ppa-functions.php';
+
 // Activation/Deactivation hooks
 register_activation_hook( __FILE__, [ 'PressPrimer_Assignment_Activator', 'activate' ] );
 register_deactivation_hook( __FILE__, [ 'PressPrimer_Assignment_Deactivator', 'deactivate' ] );

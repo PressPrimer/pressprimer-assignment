@@ -203,11 +203,14 @@ class PressPrimer_Assignment_Capabilities {
 	 * a specific assignment.
 	 *
 	 * @since 1.0.0
+	 * @deprecated 3.0.0 Use pressprimer_assignment_can_edit_assignment().
 	 *
 	 * @param int $assignment_id Assignment ID.
 	 * @return bool True if user can manage the assignment.
 	 */
 	public static function current_user_can_manage_assignment( $assignment_id ) {
+		_deprecated_function( __METHOD__, '3.0.0', 'pressprimer_assignment_can_edit_assignment()' );
+
 		// Users with manage_all can manage any assignment.
 		if ( current_user_can( self::PPA_CAP_MANAGE_ALL ) ) {
 			return true;
@@ -221,20 +224,18 @@ class PressPrimer_Assignment_Capabilities {
 		/**
 		 * Filter whether the current user can manage an assignment.
 		 *
-		 * Addons can use this filter to implement ownership-based
-		 * access control for teachers managing their own assignments.
-		 *
 		 * @since 1.0.0
+		 * @deprecated 3.0.0 Use pressprimer_assignment_can_edit_assignment().
 		 *
 		 * @param bool $can_manage    Whether the user can manage the assignment.
 		 * @param int  $assignment_id The assignment ID.
 		 * @param int  $user_id       The current user ID.
 		 */
-		return apply_filters(
+		return apply_filters_deprecated(
 			'pressprimer_assignment_can_manage',
-			false,
-			absint( $assignment_id ),
-			get_current_user_id()
+			[ false, absint( $assignment_id ), get_current_user_id() ],
+			'3.0.0',
+			'pressprimer_assignment_can_edit_assignment()'
 		);
 	}
 
@@ -249,6 +250,7 @@ class PressPrimer_Assignment_Capabilities {
 	 * stays with its creator.
 	 *
 	 * @since 2.2.4
+	 * @since 3.0.0 Delegates to the access service.
 	 *
 	 * @param int $user_id Teacher's user ID. Defaults to the current user.
 	 * @return int[] Shared assignment IDs.
@@ -256,25 +258,7 @@ class PressPrimer_Assignment_Capabilities {
 	public static function get_shared_assignment_ids( $user_id = 0 ) {
 		$user_id = $user_id ? absint( $user_id ) : get_current_user_id();
 
-		if ( ! $user_id ) {
-			return [];
-		}
-
-		/**
-		 * Filters the assignments shared with a teacher for grading.
-		 *
-		 * The teacher sees and grades submissions on these assignments,
-		 * limited to the students returned by the
-		 * pressprimer_assignment_visible_user_ids filter.
-		 *
-		 * @since 2.2.4
-		 *
-		 * @param int[] $assignment_ids Shared assignment IDs. Default empty.
-		 * @param int   $user_id        Teacher's user ID.
-		 */
-		$assignment_ids = apply_filters( 'pressprimer_assignment_shared_assignment_ids', [], $user_id );
-
-		return array_values( array_unique( array_filter( array_map( 'absint', (array) $assignment_ids ) ) ) );
+		return PressPrimer_Assignment_Access_Service::get_shared_assignment_ids( $user_id );
 	}
 
 	/**
@@ -283,9 +267,11 @@ class PressPrimer_Assignment_Capabilities {
 	 * Matches rows on assignments shared with the teacher whose student is
 	 * one of the teacher's own students. Callers OR it with their own-
 	 * assignment condition. Column names are fixed identifiers supplied by
-	 * the caller, never user input.
+	 * the caller, never user input. New code uses
+	 * PressPrimer_Assignment_Access_Service::submission_scope_sql().
 	 *
 	 * @since 2.2.4
+	 * @since 3.0.0 Nothing shared matches without a list of the teacher's students.
 	 *
 	 * @param int    $user_id           Teacher's user ID.
 	 * @param string $assignment_column Assignment ID column, e.g. 's.assignment_id'.
@@ -296,35 +282,25 @@ class PressPrimer_Assignment_Capabilities {
 	 * }
 	 */
 	public static function get_shared_scope_sql( $user_id, $assignment_column, $user_column ) {
-		$assignment_ids = self::get_shared_assignment_ids( $user_id );
+		$user_id        = absint( $user_id );
+		$assignment_ids = PressPrimer_Assignment_Access_Service::get_shared_assignment_ids( $user_id );
+		$student_ids    = $assignment_ids ? PressPrimer_Assignment_Access_Service::get_visible_user_ids( $user_id ) : null;
 
-		if ( empty( $assignment_ids ) ) {
+		if ( empty( $assignment_ids ) || empty( $student_ids ) ) {
 			return [ '', [] ];
 		}
 
-		/** This filter is documented in includes/admin/class-ppa-admin-submissions.php */
-		$student_ids = apply_filters( 'pressprimer_assignment_visible_user_ids', null, absint( $user_id ) );
+		$sql = $assignment_column . ' IN (' . implode( ',', array_fill( 0, count( $assignment_ids ), '%d' ) ) . ')'
+			. ' AND ' . $user_column . ' IN (' . implode( ',', array_fill( 0, count( $student_ids ), '%d' ) ) . ')';
 
-		if ( is_array( $student_ids ) && empty( $student_ids ) ) {
-			return [ '', [] ];
-		}
-
-		$sql    = $assignment_column . ' IN (' . implode( ',', array_fill( 0, count( $assignment_ids ), '%d' ) ) . ')';
-		$values = $assignment_ids;
-
-		if ( is_array( $student_ids ) ) {
-			$student_ids = array_map( 'absint', $student_ids );
-			$sql        .= ' AND ' . $user_column . ' IN (' . implode( ',', array_fill( 0, count( $student_ids ), '%d' ) ) . ')';
-			$values      = array_merge( $values, $student_ids );
-		}
-
-		return [ '(' . $sql . ')', $values ];
+		return [ '(' . $sql . ')', array_merge( $assignment_ids, $student_ids ) ];
 	}
 
 	/**
 	 * Check whether a teacher may work with a submission on a shared assignment
 	 *
 	 * @since 2.2.4
+	 * @since 3.0.0 Delegates to the access service.
 	 *
 	 * @param PressPrimer_Assignment_Submission $submission Submission instance.
 	 * @param int                               $user_id    Teacher's user ID. Defaults to the current user.
@@ -333,13 +309,10 @@ class PressPrimer_Assignment_Capabilities {
 	public static function can_access_shared_submission( $submission, $user_id = 0 ) {
 		$user_id = $user_id ? absint( $user_id ) : get_current_user_id();
 
-		if ( ! $submission || ! in_array( (int) $submission->assignment_id, self::get_shared_assignment_ids( $user_id ), true ) ) {
+		if ( ! $submission ) {
 			return false;
 		}
 
-		/** This filter is documented in includes/admin/class-ppa-admin-submissions.php */
-		$student_ids = apply_filters( 'pressprimer_assignment_visible_user_ids', null, $user_id );
-
-		return null === $student_ids || in_array( (int) $submission->user_id, array_map( 'absint', $student_ids ), true );
+		return PressPrimer_Assignment_Access_Service::is_shared_with_student( (int) $submission->assignment_id, (int) $submission->user_id, $user_id );
 	}
 }
