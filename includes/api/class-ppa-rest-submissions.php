@@ -423,6 +423,23 @@ class PressPrimer_Assignment_REST_Submissions {
 		$orderby_key = isset( self::$allowed_orderby[ $orderby ] ) ? $orderby : 'submitted_at';
 		$orderby_col = self::$allowed_orderby[ $orderby_key ];
 		$is_asc      = 'ASC' === strtoupper( $order );
+		$order_asc   = "{$orderby_col} ASC";
+		$order_desc  = "{$orderby_col} DESC";
+		$order_args  = [];
+
+		// Sorting by name never reveals where an anonymous student would
+		// fall: those rows come after the named ones, by submission ID.
+		if ( 'student_name' === $orderby_key ) {
+			$anonymous = PressPrimer_Assignment_Access_Service::anonymous_rows_condition( $user_id, 's' );
+
+			if ( '' !== $anonymous['sql'] ) {
+				$hidden_first = "CASE WHEN {$anonymous['sql']} THEN 1 ELSE 0 END ASC";
+				$name_or_null = "CASE WHEN {$anonymous['sql']} THEN NULL ELSE u.display_name END";
+				$order_asc    = "{$hidden_first}, {$name_or_null} ASC, s.id ASC";
+				$order_desc   = "{$hidden_first}, {$name_or_null} DESC, s.id DESC";
+				$order_args   = array_merge( $anonymous['args'], $anonymous['args'] );
+			}
+		}
 
 		// Count query.
 		$count_params = $where_params;
@@ -444,14 +461,14 @@ class PressPrimer_Assignment_REST_Submissions {
 			a.title AS assignment_title, a.max_points, a.passing_score,
 			u.display_name AS student_name, u.user_email AS student_email';
 
-		$limit_params = array_merge( $where_params, [ $per_page, $offset ] );
+		$limit_params = array_merge( $where_params, $order_args, [ $per_page, $offset ] );
 
 		if ( $is_asc ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$rows = $wpdb->get_results(
 				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic.
 				$wpdb->prepare(
-					"SELECT {$select_fields} FROM {$sub_table} s LEFT JOIN {$asg_table} a ON s.assignment_id = a.id LEFT JOIN {$wpdb->users} u ON s.user_id = u.ID {$where_sql} ORDER BY {$orderby_col} ASC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist.
+					"SELECT {$select_fields} FROM {$sub_table} s LEFT JOIN {$asg_table} a ON s.assignment_id = a.id LEFT JOIN {$wpdb->users} u ON s.user_id = u.ID {$where_sql} ORDER BY {$order_asc} LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist, conditions with placeholders.
 					$limit_params
 				)
 			);
@@ -460,7 +477,7 @@ class PressPrimer_Assignment_REST_Submissions {
 			$rows = $wpdb->get_results(
 				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic.
 				$wpdb->prepare(
-					"SELECT {$select_fields} FROM {$sub_table} s LEFT JOIN {$asg_table} a ON s.assignment_id = a.id LEFT JOIN {$wpdb->users} u ON s.user_id = u.ID {$where_sql} ORDER BY {$orderby_col} DESC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist.
+					"SELECT {$select_fields} FROM {$sub_table} s LEFT JOIN {$asg_table} a ON s.assignment_id = a.id LEFT JOIN {$wpdb->users} u ON s.user_id = u.ID {$where_sql} ORDER BY {$order_desc} LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist, conditions with placeholders.
 					$limit_params
 				)
 			);
@@ -470,12 +487,9 @@ class PressPrimer_Assignment_REST_Submissions {
 			$rows = [];
 		}
 
-		// Same per-row filter the wp-admin submissions list applies, so
-		// add-ons mask identity here too (Enterprise anonymous grading).
-		/** This filter is documented in includes/admin/class-ppa-admin-submissions.php */
-		foreach ( $rows as $i => $row ) {
-			$rows[ $i ] = apply_filters( 'pressprimer_assignment_submissions_list_row', $row );
-		}
+		// Tags, add-on row filters, then hidden identities masked (the
+		// same pipeline as the wp-admin list).
+		$rows = PressPrimer_Assignment_Submission_Rows::prepare( $rows, 'list', $user_id );
 
 		// Format rows.
 		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
@@ -505,6 +519,8 @@ class PressPrimer_Assignment_REST_Submissions {
 					'student_name'          => $row->student_name ?: __( 'Unknown', 'pressprimer-assignment' ),
 					'student_email'         => $row->student_email ?: '',
 					'is_anonymous'          => ! empty( $row->is_anonymous ),
+					'identity_hidden'       => ! empty( $row->identity_hidden ),
+					'tags'                  => $row->tags,
 					'assignment_title'      => $row->assignment_title ?: '',
 					'max_points'            => (float) $row->max_points,
 					'passing_score'         => (float) $row->passing_score,
@@ -685,6 +701,22 @@ class PressPrimer_Assignment_REST_Submissions {
 			$submission,
 			$request
 		);
+
+		// Hide the student's identity last, so no filter can undo it.
+		$response_data['submission']['identity_hidden'] = false;
+
+		if ( PressPrimer_Assignment_Access_Service::is_identity_hidden( $submission, get_current_user_id() ) ) {
+			$response_data['submission']['student_name']    = PressPrimer_Assignment_Access_Service::get_anonymous_label( $submission );
+			$response_data['submission']['student_email']   = '';
+			$response_data['submission']['identity_hidden'] = true;
+			$response_data['submission']['is_anonymous']    = true;
+
+			foreach ( $files as $i => $file ) {
+				if ( isset( $response_data['files'][ $i ] ) && (int) $response_data['files'][ $i ]['id'] === (int) $file->id ) {
+					$response_data['files'][ $i ]['original_filename'] = PressPrimer_Assignment_Access_Service::get_anonymous_file_name( $submission->id, $file->id, $file->file_extension );
+				}
+			}
+		}
 
 		return rest_ensure_response( $response_data );
 	}
@@ -1162,6 +1194,11 @@ class PressPrimer_Assignment_REST_Submissions {
 
 		/** This filter is documented in includes/services/class-ppa-file-service.php */
 		$filename = apply_filters( 'pressprimer_assignment_file_download_filename', $file->original_filename, $file );
+
+		// A hidden student's files get neutral names, whatever the filter returned.
+		if ( PressPrimer_Assignment_Access_Service::is_identity_hidden( $submission, get_current_user_id() ) ) {
+			$filename = PressPrimer_Assignment_Access_Service::get_anonymous_file_name( $submission->id, $file->id, $file->file_extension );
+		}
 
 		// Downloads through this route are grader downloads; record them
 		// the way the frontend serve path does so audit logs see them.

@@ -883,6 +883,18 @@ class PressPrimer_Assignment_File_Service {
 		 */
 		$filename = apply_filters( 'pressprimer_assignment_file_download_filename', $file->original_filename, $file );
 
+		// A student always gets their own file under its own name (an
+		// add-on's anonymous name is for graders); a grader who may not see
+		// the student gets a neutral name, whatever the filter returned.
+		$submission = PressPrimer_Assignment_Submission::get( $file->submission_id );
+		$viewer_id  = get_current_user_id();
+
+		if ( $submission && $viewer_id && (int) $submission->user_id === $viewer_id ) {
+			$filename = $file->original_filename;
+		} elseif ( $submission && PressPrimer_Assignment_Access_Service::is_identity_hidden( $submission, $viewer_id ) ) {
+			$filename = PressPrimer_Assignment_Access_Service::get_anonymous_file_name( $submission->id, $file->id, $file->file_extension );
+		}
+
 		$content_length = file_exists( $serve_path ) ? filesize( $serve_path ) : $file->file_size;
 
 		header( 'Content-Type: ' . $file->mime_type );

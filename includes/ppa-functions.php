@@ -92,3 +92,36 @@ if ( ! function_exists( 'pressprimer_assignment_submission_scope_sql' ) ) {
 		return PressPrimer_Assignment_Access_Service::submission_scope_sql( $user_id ? absint( $user_id ) : get_current_user_id(), $submission_alias, $assignment_alias );
 	}
 }
+
+if ( ! function_exists( 'pressprimer_assignment_is_identity_hidden' ) ) {
+	/**
+	 * Check whether a student's identity is hidden from a viewer.
+	 *
+	 * Ask this before showing a student's name, email or avatar on a teacher
+	 * surface. It's never true for the student themselves.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission|object|int $submission Submission, list row or ID.
+	 * @param int                                          $viewer_id  Viewer's user ID. Default the current user.
+	 * @return bool True when the identity must be hidden.
+	 */
+	function pressprimer_assignment_is_identity_hidden( $submission, $viewer_id = 0 ) {
+		return PressPrimer_Assignment_Access_Service::is_identity_hidden( $submission, $viewer_id ? absint( $viewer_id ) : get_current_user_id() );
+	}
+}
+
+if ( ! function_exists( 'pressprimer_assignment_get_student_label' ) ) {
+	/**
+	 * Get what to call a submission's student for a viewer.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission|object|int $submission Submission, list row or ID.
+	 * @param int                                          $viewer_id  Viewer's user ID. Default the current user.
+	 * @return string The student's display name, or the anonymous label when hidden.
+	 */
+	function pressprimer_assignment_get_student_label( $submission, $viewer_id = 0 ) {
+		return PressPrimer_Assignment_Access_Service::get_student_label( $submission, $viewer_id ? absint( $viewer_id ) : get_current_user_id() );
+	}
+}

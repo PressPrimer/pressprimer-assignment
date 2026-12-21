@@ -629,7 +629,9 @@ class PressPrimer_Assignment_Grading_List_Table extends WP_List_Table {
 			'graded'    => __( 'Graded', 'pressprimer-assignment' ),
 		];
 
-		return isset( $statuses[ $item->status ] ) ? esc_html( $statuses[ $item->status ] ) : esc_html( $item->status );
+		$label = isset( $statuses[ $item->status ] ) ? esc_html( $statuses[ $item->status ] ) : esc_html( $item->status );
+
+		return $label . PressPrimer_Assignment_Submission_Rows::render_tags( isset( $item->tags ) ? $item->tags : [] );
 	}
 
 	/**

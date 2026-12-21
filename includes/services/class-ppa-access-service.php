@@ -366,6 +366,153 @@ class PressPrimer_Assignment_Access_Service {
 	}
 
 	/**
+	 * Check whether a student's identity is hidden from a viewer.
+	 *
+	 * Free asks; an add-on answers through
+	 * pressprimer_assignment_hide_student_identity (Enterprise's anonymous
+	 * grading). A student is never hidden from themselves, whatever the
+	 * filter returns.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission|object|int $submission Submission, list row (with id,
+	 *                                                                 assignment_id, user_id, status) or ID.
+	 * @param int                                          $viewer_id  The person who will see it; 0 for
+	 *                                                                 someone without an account.
+	 * @return bool True when the identity must be hidden.
+	 */
+	public static function is_identity_hidden( $submission, $viewer_id ) {
+		$submission = self::resolve_submission( $submission );
+
+		if ( ! $submission ) {
+			return false;
+		}
+
+		$viewer_id = absint( $viewer_id );
+
+		if ( $viewer_id && (int) $submission->user_id === $viewer_id ) {
+			return false;
+		}
+
+		/**
+		 * Filters whether a student's identity is hidden from a viewer.
+		 *
+		 * Free calls this wherever it shows a student's name, email or
+		 * avatar on a teacher surface. It's never consulted for the student
+		 * themselves.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param bool   $hidden     Whether to hide the identity. Default false.
+		 * @param object $submission Submission, or a list row with id, assignment_id, user_id and status.
+		 * @param int    $viewer_id  The person who will see it; 0 for someone without an account.
+		 */
+		return (bool) apply_filters( 'pressprimer_assignment_hide_student_identity', false, $submission, $viewer_id );
+	}
+
+	/**
+	 * Get what to call a submission's student for a viewer.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission|object|int $submission Submission, list row or ID.
+	 * @param int                                          $viewer_id  The person who will see it.
+	 * @return string The student's display name, or the anonymous label when hidden.
+	 */
+	public static function get_student_label( $submission, $viewer_id ) {
+		$submission = self::resolve_submission( $submission );
+
+		if ( ! $submission ) {
+			return __( 'Unknown', 'pressprimer-assignment' );
+		}
+
+		if ( self::is_identity_hidden( $submission, $viewer_id ) ) {
+			return self::get_anonymous_label( $submission );
+		}
+
+		$user = get_userdata( (int) $submission->user_id );
+
+		return $user ? $user->display_name : __( 'Unknown', 'pressprimer-assignment' );
+	}
+
+	/**
+	 * Get the label shown in place of a hidden student's name.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param object $submission Submission or list row with an id.
+	 * @return string The label.
+	 */
+	public static function get_anonymous_label( $submission ) {
+		/**
+		 * Filters the label shown in place of a hidden student's name.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param string $label      The label. Default "Submission #{id}".
+		 * @param object $submission Submission or list row.
+		 */
+		return (string) apply_filters(
+			'pressprimer_assignment_anonymous_student_label',
+			/* translators: %d: submission ID */
+			sprintf( __( 'Submission #%d', 'pressprimer-assignment' ), (int) $submission->id ),
+			$submission
+		);
+	}
+
+	/**
+	 * Get the file name used for a file when its student is hidden.
+	 *
+	 * Includes the file's ID, so every file of a submission has its own
+	 * name and the names don't change when one is deleted.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int    $submission_id Submission ID.
+	 * @param int    $file_id       File ID.
+	 * @param string $extension     File extension.
+	 * @return string File name, e.g. "submission-142-388.pdf".
+	 */
+	public static function get_anonymous_file_name( $submission_id, $file_id, $extension ) {
+		$extension = strtolower( preg_replace( '/[^a-z0-9]/i', '', (string) $extension ) );
+
+		return sprintf( 'submission-%d-%d', absint( $submission_id ), absint( $file_id ) ) . ( '' !== $extension ? '.' . $extension : '' );
+	}
+
+	/**
+	 * Build the condition matching anonymous submissions that aren't returned.
+	 *
+	 * Sorting by name uses it to put those rows after the named ones.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @throws InvalidArgumentException When the alias isn't one to three lowercase letters.
+	 *
+	 * @param int    $user_id          The user listing.
+	 * @param string $submission_alias Alias of the submissions table.
+	 * @return array Condition as [ 'sql' => string, 'args' => array ]; sql is '' when nothing is anonymous.
+	 */
+	public static function anonymous_rows_condition( $user_id, $submission_alias = 's' ) {
+		self::assert_alias( $submission_alias, false );
+
+		$ids = self::get_anonymized_assignment_ids( $user_id );
+
+		if ( empty( $ids ) ) {
+			return [
+				'sql'  => '',
+				'args' => [],
+			];
+		}
+
+		$s = $submission_alias;
+
+		return [
+			'sql'  => '(' . $s . '.assignment_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ') AND ' . $s . '.status <> %s)',
+			'args' => array_merge( $ids, [ PressPrimer_Assignment_Submission::STATUS_RETURNED ] ),
+		];
+	}
+
+	/**
 	 * Get the assignments whose submissions stay anonymous until returned.
 	 *
 	 * Wraps the pressprimer_assignment_anonymized_assignment_ids filter,
@@ -418,23 +565,13 @@ class PressPrimer_Assignment_Access_Service {
 	 * @return array Condition as [ 'sql' => string, 'args' => array ]; sql is '' when nothing is anonymous.
 	 */
 	public static function anonymous_search_exclusion( $user_id, $submission_alias = 's' ) {
-		self::assert_alias( $submission_alias, false );
+		$condition = self::anonymous_rows_condition( $user_id, $submission_alias );
 
-		$ids = self::get_anonymized_assignment_ids( $user_id );
-
-		if ( empty( $ids ) ) {
-			return [
-				'sql'  => '',
-				'args' => [],
-			];
+		if ( '' !== $condition['sql'] ) {
+			$condition['sql'] = 'NOT ' . $condition['sql'];
 		}
 
-		$s = $submission_alias;
-
-		return [
-			'sql'  => 'NOT (' . $s . '.assignment_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ') AND ' . $s . '.status <> %s)',
-			'args' => array_merge( $ids, [ PressPrimer_Assignment_Submission::STATUS_RETURNED ] ),
-		];
+		return $condition;
 	}
 
 	/**

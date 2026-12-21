@@ -1029,3 +1029,40 @@ a.ant-btn-default:visited,
 a.ant-btn-default:focus {
 	color: rgba(0, 0, 0, 0.88);
 }
+
+/*
+ * Row tags in the submissions list and grading queue (Late, and tags
+ * add-ons add, such as Enterprise's Flagged). Colours match Ant Design's
+ * tags in the React screens.
+ */
+.ppa-row-tag {
+	display: inline-block;
+	margin-inline-start: 6px;
+	padding: 0 7px;
+	border: 1px solid #d9d9d9;
+	border-radius: 4px;
+	background: #fafafa;
+	color: #595959;
+	font-size: 12px;
+	line-height: 20px;
+	white-space: nowrap;
+	vertical-align: middle;
+}
+
+.ppa-row-tag--warning {
+	border-color: #ffe58f;
+	background: #fffbe6;
+	color: #ad6800;
+}
+
+.ppa-row-tag--error {
+	border-color: #ffa39e;
+	background: #fff1f0;
+	color: #cf1322;
+}
+
+.ppa-row-tag--success {
+	border-color: #b7eb8f;
+	background: #f6ffed;
+	color: #389e0d;
+}

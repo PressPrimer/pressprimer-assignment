@@ -673,25 +673,9 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 
 		$items = $items ? $items : [];
 
-		/**
-		 * Filters a row in the submissions list before rendering.
-		 *
-		 * Addons can rewrite identity fields (`student_name`, `student_email`,
-		 * `user_id`) and set `is_anonymous = true` to signal that the row
-		 * should render without the edit-user link. The free plugin's
-		 * `column_student()` skips the anchor when the flag is present.
-		 *
-		 * Used by the Enterprise addon to apply per-assignment anonymous
-		 * grading masking. Other addons may use it for similar redaction.
-		 *
-		 * @since 2.1.0
-		 *
-		 * @param object $item Submission row object (raw DB row with joined
-		 *                     user / assignment fields).
-		 */
-		foreach ( $items as $i => $item ) {
-			$items[ $i ] = apply_filters( 'pressprimer_assignment_submissions_list_row', $item );
-		}
+		// Tags, the row filters (documented in PressPrimer_Assignment_Submission_Rows),
+		// then hidden identities masked.
+		$items = PressPrimer_Assignment_Submission_Rows::prepare( $items, 'list', get_current_user_id() );
 
 		$this->items = $items;
 
@@ -849,7 +833,9 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 			'returned'  => __( 'Returned', 'pressprimer-assignment' ),
 		];
 
-		return isset( $statuses[ $item->status ] ) ? esc_html( $statuses[ $item->status ] ) : '&#8212;';
+		$label = isset( $statuses[ $item->status ] ) ? esc_html( $statuses[ $item->status ] ) : '&#8212;';
+
+		return $label . PressPrimer_Assignment_Submission_Rows::render_tags( isset( $item->tags ) ? $item->tags : [] );
 	}
 
 	/**

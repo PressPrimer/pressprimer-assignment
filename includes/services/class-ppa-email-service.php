@@ -245,32 +245,42 @@ class PressPrimer_Assignment_Email_Service {
 
 		$grade_url = admin_url( 'admin.php?page=pressprimer-assignment-grading&submission_id=' . $submission_id );
 
-		// Build token replacements.
-		$tokens = [
-			'{student_name}'     => $student->display_name,
-			'{student_email}'    => $student->user_email,
-			'{assignment_title}' => $assignment->title,
-			'{date}'             => wp_date(
-				get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
-				strtotime( $submission->submitted_at . ' UTC' )
-			),
-			'{site_name}'        => get_bloginfo( 'name' ),
-			'{grade_url}'        => self::build_button_html(
-				$grade_url,
-				__( 'Grade This Submission', 'pressprimer-assignment' )
-			),
-		];
+		$date = wp_date(
+			get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
+			strtotime( $submission->submitted_at . ' UTC' )
+		);
 
-		// Replace tokens.
-		$subject   = str_replace( array_keys( $tokens ), array_values( $tokens ), $subject_template );
-		$body_text = str_replace( array_keys( $tokens ), array_values( $tokens ), $body_template );
-
-		$html_body = self::build_html_email_from_template( $body_text );
-
-		// Send to all recipients.
+		// Built once per recipient: anonymous grading may hide the student
+		// from one recipient and not another. The recipient is the viewer,
+		// not the current user (who is the student, mid-submission).
 		$sent = false;
 		foreach ( $recipients as $recipient ) {
-			$result = self::send( $recipient, $subject, $html_body );
+			$recipient_user = get_user_by( 'email', $recipient );
+			$viewer_id      = $recipient_user ? (int) $recipient_user->ID : 0;
+			$hidden         = PressPrimer_Assignment_Access_Service::is_identity_hidden( $submission, $viewer_id );
+
+			$tokens = [
+				'{student_name}'     => $hidden ? PressPrimer_Assignment_Access_Service::get_anonymous_label( $submission ) : $student->display_name,
+				'{student_email}'    => $hidden ? '' : $student->user_email,
+				'{assignment_title}' => $assignment->title,
+				'{date}'             => $date,
+				'{site_name}'        => get_bloginfo( 'name' ),
+				'{grade_url}'        => self::build_button_html(
+					$grade_url,
+					__( 'Grade This Submission', 'pressprimer-assignment' )
+				),
+			];
+
+			$subject   = str_replace( array_keys( $tokens ), array_values( $tokens ), $subject_template );
+			$body_text = str_replace( array_keys( $tokens ), array_values( $tokens ), $body_template );
+
+			// The default template puts the email in parentheses; drop the
+			// empty pair a hidden student leaves.
+			if ( $hidden ) {
+				$body_text = str_replace( ' ()', '', $body_text );
+			}
+
+			$result = self::send( $recipient, $subject, self::build_html_email_from_template( $body_text ) );
 			if ( $result ) {
 				$sent = true;
 			}

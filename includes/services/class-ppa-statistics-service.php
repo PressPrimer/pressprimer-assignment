@@ -831,16 +831,16 @@ class PressPrimer_Assignment_Statistics_Service {
 
 		if ( $rows ) {
 			foreach ( $rows as $row ) {
-				$user = get_userdata( (int) $row->user_id );
-
-				// Same per-row filter as the submissions lists, so add-ons
-				// mask identity here too (Enterprise anonymous grading).
+				$user               = get_userdata( (int) $row->user_id );
 				$row->student_name  = $user ? $user->display_name : __( 'Unknown', 'pressprimer-assignment' );
 				$row->student_email = $user ? $user->user_email : '';
+			}
 
-				/** This filter is documented in includes/admin/class-ppa-admin-submissions.php */
-				$row = apply_filters( 'pressprimer_assignment_submissions_list_row', $row );
+			// The submissions lists' pipeline: tags, the list-row filter,
+			// then hidden identities masked.
+			$rows = PressPrimer_Assignment_Submission_Rows::prepare( $rows, 'statistics', get_current_user_id() );
 
+			foreach ( $rows as $row ) {
 				// Snapshot the per-row max at grading time when present;
 				// fall back to live max_points for pre-1.10 rows.
 				$effective_max = null !== $row->max_points_at_grading
@@ -873,6 +873,8 @@ class PressPrimer_Assignment_Statistics_Service {
 					'user_id'          => (int) $row->user_id,
 					'student_name'     => $row->student_name,
 					'is_anonymous'     => ! empty( $row->is_anonymous ),
+					'identity_hidden'  => ! empty( $row->identity_hidden ),
+					'tags'             => $row->tags,
 					'score'            => $row->score !== null ? (float) $row->score : null,
 					'max_points'       => (float) $row->max_points,
 					'score_percent'    => $score_percent,
