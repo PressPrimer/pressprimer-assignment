@@ -139,10 +139,7 @@ class PressPrimer_Assignment_REST_Categories {
 	 * @return bool True if user can access.
 	 */
 	private function can_access_category( $category ) {
-		if ( current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			return true;
-		}
-		return (int) $category->created_by === get_current_user_id();
+		return PressPrimer_Assignment_Access_Service::can_edit_category( $category, get_current_user_id() );
 	}
 
 	/**
@@ -315,6 +312,17 @@ class PressPrimer_Assignment_REST_Categories {
 	public function create_item( $request ) {
 		$data = $this->sanitize_category_data( $request );
 
+		$parent_check = PressPrimer_Assignment_Category::validate_parent(
+			0,
+			isset( $data['parent_id'] ) ? $data['parent_id'] : null,
+			isset( $data['taxonomy'] ) ? $data['taxonomy'] : 'category',
+			get_current_user_id()
+		);
+
+		if ( is_wp_error( $parent_check ) ) {
+			return $parent_check;
+		}
+
 		$category_id = PressPrimer_Assignment_Category::create( $data );
 
 		if ( is_wp_error( $category_id ) ) {
@@ -387,16 +395,14 @@ class PressPrimer_Assignment_REST_Categories {
 		}
 
 		if ( array_key_exists( 'parent_id', $data ) && 'category' === $category->taxonomy ) {
-			// Prevent setting self as parent.
-			$new_parent = $data['parent_id'];
-			if ( null !== $new_parent && absint( $new_parent ) === absint( $category->id ) ) {
-				return new WP_Error(
-					'pressprimer_assignment_invalid_parent',
-					__( 'A category cannot be its own parent.', 'pressprimer-assignment' ),
-					[ 'status' => 400 ]
-				);
+			// The parent must exist, be usable by this user and not create a loop.
+			$parent_check = PressPrimer_Assignment_Category::validate_parent( $category->id, $data['parent_id'], $category->taxonomy, get_current_user_id() );
+
+			if ( is_wp_error( $parent_check ) ) {
+				return $parent_check;
 			}
-			$category->parent_id = $new_parent;
+
+			$category->parent_id = $data['parent_id'];
 		}
 
 		$result = $category->save();

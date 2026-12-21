@@ -98,6 +98,11 @@ class PressPrimer_Assignment_REST_Submissions {
 					'callback'            => [ $this, 'update_item' ],
 					'permission_callback' => [ $this, 'check_permission' ],
 				],
+				[
+					'methods'             => WP_REST_Server::DELETABLE,
+					'callback'            => [ $this, 'delete_item' ],
+					'permission_callback' => [ $this, 'check_permission' ],
+				],
 			]
 		);
 
@@ -152,51 +157,16 @@ class PressPrimer_Assignment_REST_Submissions {
 	}
 
 	/**
-	 * Get the author ID filter for the current user
-	 *
-	 * Returns null for admins (see all data) or the current
-	 * user's ID for teachers (see only their own assignments' submissions).
-	 *
-	 * @since 1.0.0
-	 *
-	 * @return int|null Author ID or null for unrestricted access.
-	 */
-	private function get_author_id() {
-		if ( current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			return null;
-		}
-		return get_current_user_id();
-	}
-
-	/**
 	 * Check if the current user can access a submission
 	 *
-	 * For manage_own users, the submission's assignment must be
-	 * authored by the current user, or shared with them for one of
-	 * their own students.
-	 *
 	 * @since 1.0.0
-	 * @since 2.2.4 Allows submissions on shared assignments.
+	 * @since 3.0.0 Uses the access service.
 	 *
 	 * @param PressPrimer_Assignment_Submission $submission Submission instance.
 	 * @return bool True if user can access.
 	 */
 	private function can_access_submission( $submission ) {
-		if ( current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			return true;
-		}
-
-		$assignment = $submission->get_assignment();
-
-		if ( ! $assignment ) {
-			return false;
-		}
-
-		if ( (int) $assignment->author_id === get_current_user_id() ) {
-			return true;
-		}
-
-		return PressPrimer_Assignment_Capabilities::can_access_shared_submission( $submission );
+		return PressPrimer_Assignment_Access_Service::can_access_submission( $submission, get_current_user_id() );
 	}
 
 	/**
@@ -371,51 +341,19 @@ class PressPrimer_Assignment_REST_Submissions {
 			$submitted_to = gmdate( 'Y-m-d 23:59:59', $ts );
 		}
 
-		// Scope to current user's assignments for manage_own users.
-		$author_id = $this->get_author_id();
-
-		/**
-		 * Filter the set of user IDs visible to the current user.
-		 *
-		 * Used by the Educator addon to enforce teacher data isolation.
-		 *
-		 * @since 2.0.0
-		 *
-		 * @param null|int[] $user_ids        null by default.
-		 * @param int        $current_user_id The user making the request.
-		 */
-		$visible_user_ids = apply_filters(
-			'pressprimer_assignment_visible_user_ids',
-			null,
-			get_current_user_id()
-		);
-
-		if ( null !== $visible_user_ids && empty( $visible_user_ids ) ) {
-			return rest_ensure_response( $this->empty_list_response( $page ) );
-		}
+		$user_id = get_current_user_id();
 
 		// Inverted score range — no rows can match.
 		if ( null !== $score_min && null !== $score_max && $score_min > $score_max ) {
 			return rest_ensure_response( $this->empty_list_response( $page ) );
 		}
 
-		// Build WHERE.
-		$where_clauses = [ 's.status != %s' ];
-		$where_params  = [ 'draft' ];
-
-		if ( null !== $author_id ) {
-			list( $shared_sql, $shared_params ) = PressPrimer_Assignment_Capabilities::get_shared_scope_sql( $author_id, 'a.id', 's.user_id' );
-
-			$where_clauses[] = '' === $shared_sql ? 'a.author_id = %d' : "(a.author_id = %d OR {$shared_sql})";
-			$where_params[]  = $author_id;
-			$where_params    = array_merge( $where_params, $shared_params );
-		}
-
-		if ( null !== $visible_user_ids ) {
-			$id_placeholders = implode( ',', array_fill( 0, count( $visible_user_ids ), '%d' ) );
-			$where_clauses[] = "s.user_id IN ({$id_placeholders})";
-			$where_params    = array_merge( $where_params, array_map( 'absint', $visible_user_ids ) );
-		}
+		// Build WHERE. The scope is the one ownership rule (access service):
+		// authors see every submission on their assignments; teachers see
+		// their own students' work on assignments shared with them.
+		$scope         = PressPrimer_Assignment_Access_Service::submission_scope_sql( $user_id, 's', 'a' );
+		$where_clauses = [ 's.status != %s', $scope['sql'] ];
+		$where_params  = array_merge( [ 'draft' ], $scope['args'] );
 
 		if ( $assignment_id > 0 ) {
 			$where_clauses[] = 's.assignment_id = %d';
@@ -428,12 +366,14 @@ class PressPrimer_Assignment_REST_Submissions {
 			$where_params[]  = $status;
 		}
 
-		// Search by student name/email.
+		// Search by student name/email, never matching anonymous submissions.
 		if ( ! empty( $search ) ) {
 			$like_term       = '%' . $wpdb->esc_like( $search ) . '%';
-			$where_clauses[] = '(u.display_name LIKE %s OR u.user_email LIKE %s)';
-			$where_params[]  = $like_term;
-			$where_params[]  = $like_term;
+			$exclusion       = PressPrimer_Assignment_Access_Service::anonymous_search_exclusion( $user_id, 's' );
+			$where_clauses[] = '' === $exclusion['sql']
+				? '(u.display_name LIKE %s OR u.user_email LIKE %s)'
+				: '((u.display_name LIKE %s OR u.user_email LIKE %s) AND ' . $exclusion['sql'] . ')';
+			$where_params    = array_merge( $where_params, [ $like_term, $like_term ], $exclusion['args'] );
 		}
 
 		// 2.1 filters: score range. Either bound excludes un-graded rows
@@ -574,7 +514,7 @@ class PressPrimer_Assignment_REST_Submissions {
 		);
 
 		// Summary stats (calculated from full result set, not just current page).
-		$stats = $this->get_summary_stats( $assignment_id, $author_id, $visible_user_ids );
+		$stats = $this->get_summary_stats( $assignment_id, $user_id );
 
 		return rest_ensure_response(
 			[
@@ -979,6 +919,55 @@ class PressPrimer_Assignment_REST_Submissions {
 	}
 
 	/**
+	 * Delete a submission
+	 *
+	 * Deletes the submission, its file records and its files through the
+	 * model, which fires pressprimer_assignment_submission_deleted.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param WP_REST_Request $request Full data about the request.
+	 * @return WP_REST_Response|WP_Error Response or error.
+	 */
+	public function delete_item( $request ) {
+		$id         = absint( $request->get_param( 'id' ) );
+		$submission = PressPrimer_Assignment_Submission::get( $id );
+
+		if ( ! $submission ) {
+			return new WP_Error(
+				'pressprimer_assignment_not_found',
+				__( 'Submission not found.', 'pressprimer-assignment' ),
+				[ 'status' => 404 ]
+			);
+		}
+
+		if ( ! PressPrimer_Assignment_Access_Service::can_delete_submission( $submission, get_current_user_id() ) ) {
+			return new WP_Error(
+				'pressprimer_assignment_forbidden',
+				__( 'You do not have permission to delete this submission.', 'pressprimer-assignment' ),
+				[ 'status' => 403 ]
+			);
+		}
+
+		$result = $submission->delete();
+
+		if ( is_wp_error( $result ) ) {
+			return new WP_Error(
+				$result->get_error_code(),
+				$result->get_error_message(),
+				[ 'status' => 500 ]
+			);
+		}
+
+		return rest_ensure_response(
+			[
+				'deleted' => true,
+				'id'      => $id,
+			]
+		);
+	}
+
+	/**
 	 * Build the empty-result response shape for the list endpoint.
 	 *
 	 * Used when an early short-circuit (no visibility, inverted score range,
@@ -1012,39 +1001,25 @@ class PressPrimer_Assignment_REST_Submissions {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int        $assignment_id   Assignment ID (0 for all).
-	 * @param int|null   $author_id       Author ID for ownership scoping, or null for all.
-	 * @param null|int[] $visible_user_ids Visible user IDs constraint, or null for all.
+	 * @param int $assignment_id Assignment ID (0 for all).
+	 * @param int $user_id       The user the counts are for.
 	 * @return array Stats array with total, pending, grading, graded, returned counts.
 	 */
-	private function get_summary_stats( $assignment_id, $author_id = null, $visible_user_ids = null ) {
+	private function get_summary_stats( $assignment_id, $user_id ) {
 		global $wpdb;
 
 		$table     = $wpdb->prefix . 'ppa_submissions';
 		$asg_table = $wpdb->prefix . 'ppa_assignments';
+		$scope     = PressPrimer_Assignment_Access_Service::submission_scope_sql( $user_id, 's', 'a' );
 
 		// Build WHERE with params array.
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$where  = 'WHERE s.status != %s';
-		$params = [ 'draft' ];
+		$where  = 'WHERE s.status != %s AND ' . $scope['sql'];
+		$params = array_merge( [ 'draft' ], $scope['args'] );
 
 		if ( $assignment_id > 0 ) {
 			$where   .= ' AND s.assignment_id = %d';
 			$params[] = $assignment_id;
-		}
-
-		if ( null !== $author_id ) {
-			list( $shared_sql, $shared_params ) = PressPrimer_Assignment_Capabilities::get_shared_scope_sql( $author_id, 'a.id', 's.user_id' );
-
-			$where   .= '' === $shared_sql ? ' AND a.author_id = %d' : " AND (a.author_id = %d OR {$shared_sql})";
-			$params[] = $author_id;
-			$params   = array_merge( $params, $shared_params );
-		}
-
-		if ( null !== $visible_user_ids && ! empty( $visible_user_ids ) ) {
-			$id_placeholders = implode( ',', array_fill( 0, count( $visible_user_ids ), '%d' ) );
-			$where          .= " AND s.user_id IN ({$id_placeholders})";
-			$params          = array_merge( $params, array_map( 'absint', $visible_user_ids ) );
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -1082,10 +1057,11 @@ class PressPrimer_Assignment_REST_Submissions {
 	/**
 	 * Get sibling submission IDs for navigation
 	 *
-	 * Returns the previous and next submission IDs within
-	 * the same assignment, ordered by submitted_at.
+	 * Returns the previous and next submission IDs within the same
+	 * assignment that the current user may open.
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Limited to submissions the user may open.
 	 *
 	 * @param PressPrimer_Assignment_Submission $submission Current submission.
 	 * @return array Array with prev and next keys.
@@ -1094,26 +1070,25 @@ class PressPrimer_Assignment_REST_Submissions {
 		global $wpdb;
 
 		$table = $wpdb->prefix . 'ppa_submissions';
+		$scope = PressPrimer_Assignment_Access_Service::submission_scope_sql( get_current_user_id(), 's', '' );
 
 		// Get previous (submitted before current, excluding drafts).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$prev = $wpdb->get_var(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic.
 			$wpdb->prepare(
-				"SELECT id FROM {$table} WHERE assignment_id = %d AND status != %s AND id < %d ORDER BY id DESC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
-				$submission->assignment_id,
-				'draft',
-				$submission->id
+				"SELECT s.id FROM {$table} s WHERE s.assignment_id = %d AND s.status != %s AND s.id < %d AND {$scope['sql']} ORDER BY s.id DESC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, scope built with placeholders.
+				array_merge( [ $submission->assignment_id, 'draft', $submission->id ], $scope['args'] )
 			)
 		);
 
 		// Get next (submitted after current, excluding drafts).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$next = $wpdb->get_var(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic.
 			$wpdb->prepare(
-				"SELECT id FROM {$table} WHERE assignment_id = %d AND status != %s AND id > %d ORDER BY id ASC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
-				$submission->assignment_id,
-				'draft',
-				$submission->id
+				"SELECT s.id FROM {$table} s WHERE s.assignment_id = %d AND s.status != %s AND s.id > %d AND {$scope['sql']} ORDER BY s.id ASC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, scope built with placeholders.
+				array_merge( [ $submission->assignment_id, 'draft', $submission->id ], $scope['args'] )
 			)
 		);
 
@@ -1268,6 +1243,16 @@ class PressPrimer_Assignment_REST_Submissions {
 				'pressprimer_assignment_forbidden',
 				__( 'You do not have permission to re-extract text from this file.', 'pressprimer-assignment' ),
 				[ 'status' => 403 ]
+			);
+		}
+
+		// Text is re-extracted only before grading starts producing results
+		// a teacher relies on (submitted or grading).
+		if ( ! in_array( $submission->status, [ PressPrimer_Assignment_Submission::STATUS_SUBMITTED, PressPrimer_Assignment_Submission::STATUS_GRADING ], true ) ) {
+			return new WP_Error(
+				'ppa_re_extract_not_allowed',
+				__( 'Text can only be re-extracted while a submission is waiting to be graded.', 'pressprimer-assignment' ),
+				[ 'status' => 409 ]
 			);
 		}
 

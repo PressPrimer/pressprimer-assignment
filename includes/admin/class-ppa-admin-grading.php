@@ -44,8 +44,35 @@ class PressPrimer_Assignment_Admin_Grading {
 	 */
 	public function init() {
 		add_action( 'admin_notices', [ $this, 'admin_notices' ] );
+		add_action( 'current_screen', [ $this, 'guard_submission_access' ], 1 );
 		add_action( 'current_screen', [ $this, 'maybe_add_screen_options' ] );
 		add_filter( 'set_screen_option_pressprimer_assignment_grading_per_page', [ $this, 'set_screen_option' ], 10, 3 );
+	}
+
+	/**
+	 * Refuse a submission page to users who may not open the submission
+	 *
+	 * Runs on current_screen, before any add-on localizes data for the
+	 * submission in the URL.
+	 *
+	 * @since 3.0.0
+	 */
+	public function guard_submission_access() {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only routing parameters.
+		$page   = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+		$id     = isset( $_GET['submission'] ) ? absint( wp_unslash( $_GET['submission'] ) ) : 0;
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		if ( 'pressprimer-assignment-grading' !== $page || 'grade' !== $action || ! $id ) {
+			return;
+		}
+
+		$submission = PressPrimer_Assignment_Submission::get( $id );
+
+		if ( $submission && ! PressPrimer_Assignment_Access_Service::can_access_submission( $submission, get_current_user_id() ) ) {
+			wp_die( esc_html__( 'You can\'t view this submission.', 'pressprimer-assignment' ), '', [ 'response' => 403 ] );
+		}
 	}
 
 	/**

@@ -398,6 +398,62 @@ class PressPrimer_Assignment_Category extends PressPrimer_Assignment_Model {
 	}
 
 	/**
+	 * Check a category's parent
+	 *
+	 * The parent must exist, be a category (tags have no parents), be one
+	 * the user may use, and not make the category its own ancestor.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int      $category_id Category being saved, or 0 when creating.
+	 * @param int|null $parent_id   Proposed parent, or null/0 for none.
+	 * @param string   $taxonomy    The category's taxonomy.
+	 * @param int      $user_id     User saving the category.
+	 * @return true|WP_Error True, or a WP_Error with status 400.
+	 */
+	public static function validate_parent( $category_id, $parent_id, $taxonomy, $user_id ) {
+		$category_id = absint( $category_id );
+		$parent_id   = absint( $parent_id );
+
+		if ( ! $parent_id ) {
+			return true;
+		}
+
+		if ( 'category' !== $taxonomy ) {
+			return new WP_Error( 'pressprimer_assignment_invalid_parent', __( 'Tags can\'t have a parent.', 'pressprimer-assignment' ), [ 'status' => 400 ] );
+		}
+
+		if ( $parent_id === $category_id ) {
+			return new WP_Error( 'pressprimer_assignment_invalid_parent', __( 'A category cannot be its own parent.', 'pressprimer-assignment' ), [ 'status' => 400 ] );
+		}
+
+		$parent = self::get( $parent_id );
+
+		if ( ! $parent || 'category' !== $parent->taxonomy ) {
+			return new WP_Error( 'pressprimer_assignment_invalid_parent', __( 'The parent category doesn\'t exist.', 'pressprimer-assignment' ), [ 'status' => 400 ] );
+		}
+
+		if ( ! PressPrimer_Assignment_Access_Service::can_use_category( $parent, $user_id ) ) {
+			return new WP_Error( 'pressprimer_assignment_invalid_parent', __( 'You can\'t use that parent category.', 'pressprimer-assignment' ), [ 'status' => 400 ] );
+		}
+
+		// Walk up from the parent; reaching the category means a loop.
+		$ancestor = $parent;
+		$depth    = 0;
+
+		while ( $ancestor && $ancestor->parent_id && $depth < 100 ) {
+			if ( $category_id && (int) $ancestor->parent_id === $category_id ) {
+				return new WP_Error( 'pressprimer_assignment_invalid_parent', __( 'A category can\'t be placed under one of its own subcategories.', 'pressprimer-assignment' ), [ 'status' => 400 ] );
+			}
+
+			$ancestor = self::get( (int) $ancestor->parent_id );
+			++$depth;
+		}
+
+		return true;
+	}
+
+	/**
 	 * Update assignment count
 	 *
 	 * Recalculates the cached assignment count from the pivot table.

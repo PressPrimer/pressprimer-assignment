@@ -500,6 +500,15 @@ class PressPrimer_Assignment_Admin_Categories {
 			$data['parent_id'] = $parent_id > 0 ? $parent_id : null;
 		}
 
+		// The parent must exist, be usable by this user and not create a loop.
+		if ( array_key_exists( 'parent_id', $data ) ) {
+			$parent_check = PressPrimer_Assignment_Category::validate_parent( $category_id, $data['parent_id'], $taxonomy, get_current_user_id() );
+
+			if ( is_wp_error( $parent_check ) ) {
+				wp_die( esc_html( $parent_check->get_error_message() ) );
+			}
+		}
+
 		if ( $category_id > 0 ) {
 			// Update existing.
 			$category = PressPrimer_Assignment_Category::get( $category_id );
@@ -509,9 +518,7 @@ class PressPrimer_Assignment_Admin_Categories {
 			}
 
 			// Ownership check for manage_own users.
-			if ( ! current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL )
-				&& (int) $category->created_by !== get_current_user_id()
-			) {
+			if ( ! PressPrimer_Assignment_Access_Service::can_edit_category( $category, get_current_user_id() ) ) {
 				wp_die( esc_html__( 'You do not have permission to edit this category.', 'pressprimer-assignment' ) );
 			}
 
@@ -585,9 +592,7 @@ class PressPrimer_Assignment_Admin_Categories {
 		}
 
 		// Ownership check for manage_own users.
-		if ( ! current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL )
-			&& (int) $category->created_by !== get_current_user_id()
-		) {
+		if ( ! PressPrimer_Assignment_Access_Service::can_edit_category( $category, get_current_user_id() ) ) {
 			wp_die( esc_html__( 'You do not have permission to delete this category.', 'pressprimer-assignment' ) );
 		}
 
@@ -878,13 +883,11 @@ class PressPrimer_Assignment_Categories_List_Table extends WP_List_Table {
 			wp_die( esc_html__( 'Security check failed.', 'pressprimer-assignment' ) );
 		}
 
-		$is_admin = current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL );
-
 		// Delete items (with ownership check for manage_own users).
 		foreach ( $ids as $id ) {
 			$category = PressPrimer_Assignment_Category::get( $id );
 			if ( $category ) {
-				if ( $is_admin || (int) $category->created_by === get_current_user_id() ) {
+				if ( PressPrimer_Assignment_Access_Service::can_edit_category( $category, get_current_user_id() ) ) {
 					$category->delete();
 				}
 			}

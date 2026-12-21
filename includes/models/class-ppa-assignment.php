@@ -744,17 +744,74 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 	}
 
 	/**
+	 * Check that category and tag IDs exist
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int[] $category_ids Category and tag IDs.
+	 * @return true|WP_Error True, or a WP_Error (status 400) naming the first bad ID.
+	 */
+	public static function validate_category_ids( array $category_ids ) {
+		global $wpdb;
+
+		$category_ids = array_values( array_unique( array_filter( array_map( 'absint', $category_ids ) ) ) );
+
+		if ( empty( $category_ids ) ) {
+			return true;
+		}
+
+		$table        = $wpdb->prefix . 'ppa_categories';
+		$placeholders = implode( ',', array_fill( 0, count( $category_ids ), '%d' ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$found = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT id FROM {$table} WHERE id IN ({$placeholders}) AND taxonomy IN ('category', 'tag')", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix, $placeholders is a generated string of %d tokens.
+				$category_ids
+			)
+		);
+
+		$missing = array_diff( $category_ids, array_map( 'intval', $found ) );
+
+		if ( $missing ) {
+			return new WP_Error(
+				'ppa_invalid_category',
+				sprintf(
+					/* translators: %d: category or tag ID */
+					__( 'Category or tag %d doesn\'t exist.', 'pressprimer-assignment' ),
+					(int) reset( $missing )
+				),
+				[ 'status' => 400 ]
+			);
+		}
+
+		return true;
+	}
+
+	/**
 	 * Set categories for this assignment
 	 *
-	 * Replaces existing category relationships with the provided IDs.
+	 * Replaces the assignment's category and tag links with the given IDs.
+	 * With a user, only categories that user may use are attached, and
+	 * existing links to categories they may not use are kept, so a teacher's
+	 * save never removes an administrator's category.
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Validates the IDs; takes the user whose rules apply.
 	 *
-	 * @param array $category_ids Array of category IDs.
-	 * @return bool True on success.
+	 * @param array    $category_ids Array of category and tag IDs.
+	 * @param int|null $user_id      User whose usable-category rule applies, or null for none.
+	 * @return true|WP_Error True on success, or a WP_Error (status 400) for an unknown ID.
 	 */
-	public function set_categories( array $category_ids ) {
+	public function set_categories( array $category_ids, $user_id = null ) {
 		global $wpdb;
+
+		$category_ids = array_values( array_unique( array_filter( array_map( 'absint', $category_ids ) ) ) );
+		$valid        = self::validate_category_ids( $category_ids );
+
+		if ( is_wp_error( $valid ) ) {
+			return $valid;
+		}
 
 		$tax_table = $wpdb->prefix . 'ppa_assignment_tax';
 
@@ -768,6 +825,28 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 		);
 		$old_ids = array_map( 'absint', $old_ids );
 
+		$new_ids = $category_ids;
+
+		if ( null !== $user_id ) {
+			$user_id = absint( $user_id );
+			$usable  = [];
+
+			foreach ( $category_ids as $category_id ) {
+				if ( PressPrimer_Assignment_Access_Service::can_use_category( $category_id, $user_id ) ) {
+					$usable[] = $category_id;
+				}
+			}
+
+			$kept = [];
+			foreach ( $old_ids as $category_id ) {
+				if ( ! PressPrimer_Assignment_Access_Service::can_use_category( $category_id, $user_id ) ) {
+					$kept[] = $category_id;
+				}
+			}
+
+			$new_ids = array_values( array_unique( array_merge( $usable, $kept ) ) );
+		}
+
 		// Remove existing relationships.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->delete(
@@ -777,21 +856,16 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 		);
 
 		// Insert new relationships.
-		$new_ids = [];
-		foreach ( $category_ids as $category_id ) {
-			$category_id = absint( $category_id );
-			if ( $category_id > 0 ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-				$wpdb->insert(
-					$tax_table,
-					[
-						'assignment_id' => $this->id,
-						'category_id'   => $category_id,
-					],
-					[ '%d', '%d' ]
-				);
-				$new_ids[] = $category_id;
-			}
+		foreach ( $new_ids as $category_id ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			$wpdb->insert(
+				$tax_table,
+				[
+					'assignment_id' => $this->id,
+					'category_id'   => $category_id,
+				],
+				[ '%d', '%d' ]
+			);
 		}
 
 		// Clear cached categories.
@@ -854,20 +928,99 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 	}
 
 	/**
+	 * Delete this assignment as a user
+	 *
+	 * The one delete path for REST and wp-admin: applies the access
+	 * service's rule (an author only while there are no submissions
+	 * other than drafts) and always fires the delete hooks.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $user_id User deleting the assignment.
+	 * @return true|WP_Error True on success, or a WP_Error with a status (403, 409 or 500).
+	 */
+	public function delete_for_user( $user_id ) {
+		$allowed = PressPrimer_Assignment_Access_Service::can_delete_assignment( $this, absint( $user_id ) );
+
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+
+		if ( true !== $allowed ) {
+			return new WP_Error(
+				'pressprimer_assignment_forbidden',
+				__( 'You do not have permission to delete this assignment.', 'pressprimer-assignment' ),
+				[ 'status' => 403 ]
+			);
+		}
+
+		$id    = (int) $this->id;
+		$title = $this->title;
+
+		/**
+		 * Fires before an assignment is deleted.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param PressPrimer_Assignment_Assignment $assignment The assignment being deleted.
+		 */
+		do_action( 'pressprimer_assignment_before_delete', $this );
+
+		$result = $this->delete();
+
+		if ( is_wp_error( $result ) ) {
+			$result->add_data( [ 'status' => 500 ] );
+			return $result;
+		}
+
+		/**
+		 * Fires after an assignment is deleted.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param int $id The deleted assignment ID.
+		 */
+		do_action( 'pressprimer_assignment_deleted', $id );
+
+		/** This action is documented in includes/services/class-ppa-grading-service.php */
+		do_action(
+			'pressprimer_assignment_log_event',
+			'assignment.deleted',
+			'assignment',
+			$id,
+			[
+				'title' => $title,
+			]
+		);
+
+		if ( class_exists( 'PressPrimer_Assignment_Statistics_Service' ) ) {
+			PressPrimer_Assignment_Statistics_Service::clear_all_caches();
+		}
+
+		return true;
+	}
+
+	/**
 	 * Duplicate an assignment.
 	 *
 	 * Creates a new draft assignment with all settings and taxonomy relationships
 	 * copied from the source. Submissions, submission files, and cached counts are
-	 * not copied. The duplicate is owned by the current user regardless of the
-	 * source author. Wraps the row insert and taxonomy copy in a single transaction
-	 * so a partial failure leaves no orphan rows.
+	 * not copied. The duplicate is owned by the duplicating user regardless of the
+	 * source author, and gets only the categories and tags that user may use.
+	 * Wraps the row insert and taxonomy copy in a single transaction so a partial
+	 * failure leaves no orphan rows. Permission is the caller's check
+	 * (pressprimer_assignment_can_edit_assignment()).
 	 *
 	 * @since 2.1.0
+	 * @since 3.0.0 Takes the duplicating user; reports skipped categories.
 	 *
-	 * @param int $source_id Source assignment ID.
+	 * @param int        $source_id          Source assignment ID.
+	 * @param int        $user_id            Duplicating user. Default 0, the current user.
+	 * @param int[]|null $skipped_categories Optional. Receives the IDs of categories and tags
+	 *                                       the user may not use, which the copy leaves out.
 	 * @return int|WP_Error New assignment ID on success, WP_Error on failure.
 	 */
-	public static function duplicate( int $source_id ) {
+	public static function duplicate( int $source_id, int $user_id = 0, &$skipped_categories = null ) {
 		global $wpdb;
 
 		$source = self::get( $source_id );
@@ -889,8 +1042,10 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 			__( '%s (Copy)', 'pressprimer-assignment' ),
 			$source->title
 		);
+		$user_id                  = $user_id ? $user_id : get_current_user_id();
+		$skipped_categories       = [];
 		$data['status']           = 'draft';
-		$data['author_id']        = get_current_user_id();
+		$data['author_id']        = $user_id;
 		$data['submission_count'] = 0;
 		$data['graded_count']     = 0;
 
@@ -915,7 +1070,15 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 			)
 		);
 
-		foreach ( $category_ids as $category_id ) {
+		$copied_ids = [];
+		foreach ( array_map( 'absint', $category_ids ) as $category_id ) {
+			if ( ! PressPrimer_Assignment_Access_Service::can_use_category( $category_id, $user_id ) ) {
+				$skipped_categories[] = $category_id;
+				continue;
+			}
+
+			$copied_ids[] = $category_id;
+
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$wpdb->insert(
 				$tax_table,
@@ -931,8 +1094,8 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 		$wpdb->query( 'COMMIT' );
 
 		// Bump category counts for the newly attached categories.
-		if ( ! empty( $category_ids ) && class_exists( 'PressPrimer_Assignment_Category' ) ) {
-			foreach ( $category_ids as $cat_id ) {
+		if ( ! empty( $copied_ids ) && class_exists( 'PressPrimer_Assignment_Category' ) ) {
+			foreach ( $copied_ids as $cat_id ) {
 				PressPrimer_Assignment_Category::update_counts( absint( $cat_id ) );
 			}
 		}
@@ -945,13 +1108,56 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 		 * event. The hook signature is stable for the lifetime of the suite.
 		 *
 		 * @since 2.1.0
+		 * @since 3.0.0 Third argument: the duplicating user.
 		 *
 		 * @param int $new_assignment_id    The duplicate's assignment ID.
 		 * @param int $source_assignment_id The source assignment's ID.
+		 * @param int $user_id              The user who made the copy.
 		 */
-		do_action( 'pressprimer_assignment_assignment_duplicated', $new_id, $source_id );
+		do_action( 'pressprimer_assignment_assignment_duplicated', $new_id, $source_id, $user_id );
 
 		return $new_id;
+	}
+
+	/**
+	 * Find assignments for an LMS editor's assignment picker
+	 *
+	 * Published assignments the user wrote, or every published assignment
+	 * for a manage_all user. Without a search term, the most recent.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int    $user_id User the picker is for.
+	 * @param string $search  Title search, or '' for the most recent.
+	 * @return array Rows with id and title.
+	 */
+	public static function find_for_lms_picker( $user_id, $search = '' ) {
+		global $wpdb;
+
+		$table   = $wpdb->prefix . 'ppa_assignments';
+		$user_id = absint( $user_id );
+		$all     = $user_id && user_can( $user_id, PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL );
+
+		if ( ! $all && ! $user_id ) {
+			return [];
+		}
+
+		$search = (string) $search;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Editor search results, not suitable for caching.
+		if ( '' === $search ) {
+			$rows = $all
+				? $wpdb->get_results( "SELECT id, title FROM {$table} WHERE status = 'published' ORDER BY id DESC LIMIT 50" ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix.
+				: $wpdb->get_results( $wpdb->prepare( "SELECT id, title FROM {$table} WHERE status = 'published' AND author_id = %d ORDER BY id DESC LIMIT 50", $user_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix.
+		} else {
+			$like = '%' . $wpdb->esc_like( $search ) . '%';
+			$rows = $all
+				? $wpdb->get_results( $wpdb->prepare( "SELECT id, title FROM {$table} WHERE title LIKE %s AND status = 'published' ORDER BY title ASC LIMIT 20", $like ) ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix.
+				: $wpdb->get_results( $wpdb->prepare( "SELECT id, title FROM {$table} WHERE title LIKE %s AND status = 'published' AND author_id = %d ORDER BY title ASC LIMIT 20", $like, $user_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix.
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		return $rows ? $rows : [];
 	}
 
 	/**

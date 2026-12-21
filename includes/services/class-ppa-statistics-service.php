@@ -141,53 +141,31 @@ class PressPrimer_Assignment_Statistics_Service {
 	/**
 	 * Build the submission filter for a teacher's statistics
 	 *
-	 * Covers every submission on the assignments the teacher created,
-	 * plus their own students' submissions on assignments shared with
-	 * them.
+	 * The access service's scope: every submission on the assignments the
+	 * teacher created, plus their own students' submissions on assignments
+	 * shared with them. Written against the `s` alias without joining the
+	 * assignments table.
 	 *
 	 * @since 2.2.4
+	 * @since 3.0.0 Uses the access service; never null.
 	 *
 	 * @param int $author_id Teacher's user ID.
-	 * @return array|null {
-	 *     Null when the teacher has no assignments at all.
-	 *
+	 * @return array {
 	 *     @type string $0 Filter SQL starting with " AND ", with placeholders.
 	 *     @type array  $1 Values for the placeholders.
 	 * }
 	 */
 	private function get_teacher_filter( $author_id ) {
-		global $wpdb;
+		$scope = PressPrimer_Assignment_Access_Service::submission_scope_sql( absint( $author_id ), 's', '' );
 
-		$assignments_table = $wpdb->prefix . 'ppa_assignments';
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$assignment_ids = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT id FROM {$assignments_table} WHERE author_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
-				$author_id
-			)
-		);
-
-		list( $shared_sql, $shared_params ) = PressPrimer_Assignment_Capabilities::get_shared_scope_sql( $author_id, 's.assignment_id', 's.user_id' );
-
-		if ( empty( $assignment_ids ) && '' === $shared_sql ) {
-			return null;
+		// Always carry a placeholder, so queries with no other values
+		// never call prepare() without one.
+		if ( empty( $scope['args'] ) ) {
+			$scope['sql'] .= ' AND 1 = %d';
+			$scope['args'] = [ 1 ];
 		}
 
-		$conditions = [];
-		$params     = [];
-
-		if ( $assignment_ids ) {
-			$conditions[] = 's.assignment_id IN (' . implode( ',', array_fill( 0, count( $assignment_ids ), '%d' ) ) . ')';
-			$params       = array_map( 'absint', $assignment_ids );
-		}
-
-		if ( '' !== $shared_sql ) {
-			$conditions[] = $shared_sql;
-			$params       = array_merge( $params, $shared_params );
-		}
-
-		return [ ' AND (' . implode( ' OR ', $conditions ) . ')', $params ];
+		return [ ' AND (' . $scope['sql'] . ')', $scope['args'] ];
 	}
 
 	/**
@@ -215,25 +193,13 @@ class PressPrimer_Assignment_Statistics_Service {
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
 
 		// Build assignment filter.
-		$assignment_filter = '';
-		$assignment_params = [];
+		// A harmless placeholder for unfiltered (manage_all) queries: these
+		// have no other values, and prepare() requires one.
+		$assignment_filter = ' AND 1 = %d';
+		$assignment_params = [ 1 ];
 
 		if ( $author_id ) {
-			$teacher_filter = $this->get_teacher_filter( $author_id );
-
-			if ( null === $teacher_filter ) {
-				$stats = [
-					'total_submissions'      => 0,
-					'avg_score'              => 0,
-					'pass_rate'              => 0,
-					'avg_grading_time_hours' => 0,
-				];
-
-				set_transient( $cache_key, $stats, self::OVERVIEW_CACHE_DURATION );
-				return $stats;
-			}
-
-			list( $assignment_filter, $assignment_params ) = $teacher_filter;
+			list( $assignment_filter, $assignment_params ) = $this->get_teacher_filter( $author_id );
 		}
 
 		// Total submissions (non-draft).
@@ -357,23 +323,27 @@ class PressPrimer_Assignment_Statistics_Service {
 
 		$where = [ "a.status = 'published'" ];
 
-		// Author filtering (teacher sees own assignments, plus shared ones
-		// counted over their own students' submissions only).
+		// Author filtering: a teacher's own assignments plus the ones shared
+		// with them, counted over the submissions the access service's scope
+		// lets them see (their own students' only, on shared ones).
 		$join_scope = '';
 		if ( $args['author_id'] ) {
-			list( $shared_sql, $shared_params ) = PressPrimer_Assignment_Capabilities::get_shared_scope_sql( $args['author_id'], 'a.id', 's.user_id' );
+			$author_id  = absint( $args['author_id'] );
+			$shared_ids = PressPrimer_Assignment_Access_Service::get_shared_assignment_ids( $author_id );
 
-			if ( '' === $shared_sql ) {
-				$where[] = $wpdb->prepare( 'a.author_id = %d', $args['author_id'] );
-			} else {
-				$shared_ids   = PressPrimer_Assignment_Capabilities::get_shared_assignment_ids( $args['author_id'] );
+			if ( $shared_ids ) {
 				$placeholders = implode( ',', array_fill( 0, count( $shared_ids ), '%d' ) );
 
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $placeholders is a generated string of %d tokens.
-				$where[] = $wpdb->prepare( "(a.author_id = %d OR a.id IN ({$placeholders}))", array_merge( [ $args['author_id'] ], $shared_ids ) );
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $shared_sql is built with placeholders.
-				$join_scope = $wpdb->prepare( " AND (a.author_id = %d OR {$shared_sql})", array_merge( [ $args['author_id'] ], $shared_params ) );
+				$where[] = $wpdb->prepare( "(a.author_id = %d OR a.id IN ({$placeholders}))", array_merge( [ $author_id ], $shared_ids ) );
+			} else {
+				$where[] = $wpdb->prepare( 'a.author_id = %d', $author_id );
 			}
+
+			$scope = PressPrimer_Assignment_Access_Service::submission_scope_sql( $author_id, 's', 'a' );
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The scope is built with placeholders.
+			$join_scope = $scope['args'] ? $wpdb->prepare( " AND ({$scope['sql']})", $scope['args'] ) : " AND ({$scope['sql']})";
 		}
 
 		// Search by title.
@@ -514,7 +484,7 @@ class PressPrimer_Assignment_Statistics_Service {
 
 		// --- Total published assignments ---
 		if ( $author_id ) {
-			$shared_ids = PressPrimer_Assignment_Capabilities::get_shared_assignment_ids( $author_id );
+			$shared_ids = PressPrimer_Assignment_Access_Service::get_shared_assignment_ids( $author_id );
 			$shared_or  = $shared_ids ? ' OR id IN (' . implode( ',', array_fill( 0, count( $shared_ids ), '%d' ) ) . ')' : '';
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -537,25 +507,7 @@ class PressPrimer_Assignment_Statistics_Service {
 		$assignment_params = [];
 
 		if ( $author_id ) {
-			$teacher_filter = $this->get_teacher_filter( $author_id );
-
-			if ( null === $teacher_filter ) {
-				// No assignments found — return zeros.
-				$stats = [
-					'total_assignments'   => $total_assignments,
-					'recent_submissions'  => 0,
-					'awaiting_grading'    => 0,
-					'recent_graded'       => 0,
-					'recent_avg_score'    => 0,
-					'recent_return_rate'  => 0,
-					'popular_assignments' => [],
-				];
-
-				set_transient( $cache_key, $stats, self::STATS_CACHE_DURATION );
-				return $stats;
-			}
-
-			list( $assignment_filter, $assignment_params ) = $teacher_filter;
+			list( $assignment_filter, $assignment_params ) = $this->get_teacher_filter( $author_id );
 		}
 
 		// --- Recent submissions (7 days) ---
@@ -764,20 +716,7 @@ class PressPrimer_Assignment_Statistics_Service {
 		$assignment_params = [];
 
 		if ( $author_id ) {
-			$teacher_filter = $this->get_teacher_filter( $author_id );
-
-			if ( null === $teacher_filter ) {
-				$result = [
-					'data'       => $this->fill_date_range( $start_date, $end_date ),
-					'start_date' => $start_date,
-					'end_date'   => $end_date,
-					'days'       => $days,
-				];
-				set_transient( $cache_key, $result, self::CHART_CACHE_DURATION );
-				return $result;
-			}
-
-			list( $assignment_filter, $assignment_params ) = $teacher_filter;
+			list( $assignment_filter, $assignment_params ) = $this->get_teacher_filter( $author_id );
 		}
 
 		$query_params   = [];
@@ -865,13 +804,7 @@ class PressPrimer_Assignment_Statistics_Service {
 		$assignment_params = [];
 
 		if ( $author_id ) {
-			$teacher_filter = $this->get_teacher_filter( $author_id );
-
-			if ( null === $teacher_filter ) {
-				return [ 'items' => [] ];
-			}
-
-			list( $assignment_filter, $assignment_params ) = $teacher_filter;
+			list( $assignment_filter, $assignment_params ) = $this->get_teacher_filter( $author_id );
 		}
 
 		$query_params   = $assignment_params;
@@ -899,6 +832,14 @@ class PressPrimer_Assignment_Statistics_Service {
 		if ( $rows ) {
 			foreach ( $rows as $row ) {
 				$user = get_userdata( (int) $row->user_id );
+
+				// Same per-row filter as the submissions lists, so add-ons
+				// mask identity here too (Enterprise anonymous grading).
+				$row->student_name  = $user ? $user->display_name : __( 'Unknown', 'pressprimer-assignment' );
+				$row->student_email = $user ? $user->user_email : '';
+
+				/** This filter is documented in includes/admin/class-ppa-admin-submissions.php */
+				$row = apply_filters( 'pressprimer_assignment_submissions_list_row', $row );
 
 				// Snapshot the per-row max at grading time when present;
 				// fall back to live max_points for pre-1.10 rows.
@@ -930,7 +871,8 @@ class PressPrimer_Assignment_Statistics_Service {
 					'assignment_id'    => (int) $row->assignment_id,
 					'assignment_title' => $row->assignment_title,
 					'user_id'          => (int) $row->user_id,
-					'student_name'     => $user ? $user->display_name : __( 'Unknown', 'pressprimer-assignment' ),
+					'student_name'     => $row->student_name,
+					'is_anonymous'     => ! empty( $row->is_anonymous ),
 					'score'            => $row->score !== null ? (float) $row->score : null,
 					'max_points'       => (float) $row->max_points,
 					'score_percent'    => $score_percent,

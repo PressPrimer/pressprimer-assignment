@@ -655,13 +655,8 @@ class PressPrimer_Assignment_TutorLMS {
 
 		if ( $recent ) {
 			$user_id = get_current_user_id();
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- AJAX search results, not suitable for caching.
-			$assignments = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT id, title FROM {$table} WHERE status = 'published' AND author_id = %d ORDER BY id DESC LIMIT 50", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is safe (wpdb prefix + constant).
-					$user_id
-				)
-			);
+			// Own assignments, or all for manage_all users (access rule).
+			$assignments = PressPrimer_Assignment_Assignment::find_for_lms_picker( $user_id );
 
 			wp_send_json_success( [ 'assignments' => $assignments ] );
 			return;
@@ -673,13 +668,7 @@ class PressPrimer_Assignment_TutorLMS {
 			wp_send_json_success( [ 'assignments' => [] ] );
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- AJAX search results, not suitable for caching.
-		$assignments = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT id, title FROM {$table} WHERE title LIKE %s AND status = 'published' ORDER BY title ASC LIMIT 20", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is safe (wpdb prefix + constant).
-				'%' . $wpdb->esc_like( $search ) . '%'
-			)
-		);
+		$assignments = PressPrimer_Assignment_Assignment::find_for_lms_picker( get_current_user_id(), $search );
 
 		wp_send_json_success( [ 'assignments' => $assignments ] );
 	}
@@ -1312,13 +1301,8 @@ class PressPrimer_Assignment_TutorLMS {
 				);
 			} else {
 				$user_id = get_current_user_id();
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- REST search results, not suitable for caching.
-				$assignments = $wpdb->get_results(
-					$wpdb->prepare(
-						"SELECT id, title FROM {$table} WHERE status = 'published' AND author_id = %d ORDER BY id DESC LIMIT 50", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is safe (wpdb prefix + constant).
-						$user_id
-					)
-				);
+				// Own assignments, or all for manage_all users (access rule).
+				$assignments = PressPrimer_Assignment_Assignment::find_for_lms_picker( $user_id );
 			}
 
 			return new WP_REST_Response(
@@ -1340,13 +1324,7 @@ class PressPrimer_Assignment_TutorLMS {
 			);
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- REST search results, not suitable for caching.
-		$assignments = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT id, title FROM {$table} WHERE title LIKE %s AND status = 'published' ORDER BY title ASC LIMIT 20", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is safe (wpdb prefix + constant).
-				'%' . $wpdb->esc_like( $search ) . '%'
-			)
-		);
+		$assignments = PressPrimer_Assignment_Assignment::find_for_lms_picker( get_current_user_id(), $search );
 
 		return new WP_REST_Response(
 			[
@@ -1461,6 +1439,17 @@ class PressPrimer_Assignment_TutorLMS {
 						'message' => __( 'Assignment not found.', 'pressprimer-assignment' ),
 					],
 					400
+				);
+			}
+
+			// Only the assignment's author (or a manage_all user) may attach it.
+			if ( ! PressPrimer_Assignment_Access_Service::can_edit_assignment( $assignment, get_current_user_id() ) ) {
+				return new WP_REST_Response(
+					[
+						'success' => false,
+						'message' => __( 'You can\'t attach this assignment.', 'pressprimer-assignment' ),
+					],
+					403
 				);
 			}
 

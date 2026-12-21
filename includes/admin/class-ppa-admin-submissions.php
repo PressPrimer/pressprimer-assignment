@@ -44,6 +44,7 @@ class PressPrimer_Assignment_Admin_Submissions {
 	public function init() {
 		add_action( 'admin_init', [ $this, 'handle_actions' ] );
 		add_action( 'admin_notices', [ $this, 'admin_notices' ] );
+		add_action( 'current_screen', [ $this, 'guard_submission_access' ], 1 );
 		add_action( 'current_screen', [ $this, 'maybe_add_screen_options' ] );
 		add_filter( 'set_screen_option_pressprimer_assignment_submissions_per_page', [ $this, 'set_screen_option' ], 10, 3 );
 	}
@@ -149,6 +150,32 @@ class PressPrimer_Assignment_Admin_Submissions {
 			$this->handle_bulk_delete();
 		}
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * Refuse a submission page to users who may not open the submission
+	 *
+	 * Runs on current_screen, before any add-on localizes data for the
+	 * submission in the URL.
+	 *
+	 * @since 3.0.0
+	 */
+	public function guard_submission_access() {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only routing parameters.
+		$page   = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+		$id     = isset( $_GET['submission'] ) ? absint( wp_unslash( $_GET['submission'] ) ) : 0;
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		if ( 'pressprimer-assignment-submissions' !== $page || 'view' !== $action || ! $id ) {
+			return;
+		}
+
+		$submission = PressPrimer_Assignment_Submission::get( $id );
+
+		if ( $submission && ! PressPrimer_Assignment_Access_Service::can_access_submission( $submission, get_current_user_id() ) ) {
+			wp_die( esc_html__( 'You can\'t view this submission.', 'pressprimer-assignment' ), '', [ 'response' => 403 ] );
+		}
 	}
 
 	/**
@@ -344,14 +371,14 @@ class PressPrimer_Assignment_Admin_Submissions {
 		$submission_id_raw = absint( wp_unslash( $_GET['submission'] ) );
 		check_admin_referer( 'delete-submission_' . $submission_id_raw );
 
-		if ( ! current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			wp_die( esc_html__( 'You do not have permission to delete submissions.', 'pressprimer-assignment' ) );
-		}
-
 		$submission = PressPrimer_Assignment_Submission::get( $submission_id_raw );
 
 		if ( ! $submission ) {
 			wp_die( esc_html__( 'Submission not found.', 'pressprimer-assignment' ) );
+		}
+
+		if ( ! PressPrimer_Assignment_Access_Service::can_delete_submission( $submission, get_current_user_id() ) ) {
+			wp_die( esc_html__( 'You do not have permission to delete submissions.', 'pressprimer-assignment' ) );
 		}
 
 		$result = $submission->delete();
@@ -406,7 +433,7 @@ class PressPrimer_Assignment_Admin_Submissions {
 		foreach ( $submission_ids as $submission_id ) {
 			$submission = PressPrimer_Assignment_Submission::get( $submission_id );
 
-			if ( ! $submission ) {
+			if ( ! $submission || ! PressPrimer_Assignment_Access_Service::can_delete_submission( $submission, get_current_user_id() ) ) {
 				continue;
 			}
 
@@ -525,68 +552,25 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 			$where_values[]  = $get_status;
 		}
 
-		// Filter by search (student name or email).
+		// Filter by search (assignment title, or student name or email;
+		// a name or email never matches an anonymous submission).
 		if ( isset( $_GET['s'] ) && '' !== $_GET['s'] ) {
-			$search_term     = sanitize_text_field( wp_unslash( $_GET['s'] ) );
-			$like_term       = '%' . $wpdb->esc_like( $search_term ) . '%';
-			$where_clauses[] = '(u.display_name LIKE %s OR u.user_email LIKE %s OR a.title LIKE %s)';
-			$where_values[]  = $like_term;
-			$where_values[]  = $like_term;
-			$where_values[]  = $like_term;
+			$search_term = sanitize_text_field( wp_unslash( $_GET['s'] ) );
+			$like_term   = '%' . $wpdb->esc_like( $search_term ) . '%';
+			$exclusion   = PressPrimer_Assignment_Access_Service::anonymous_search_exclusion( get_current_user_id(), 's' );
+
+			$where_clauses[] = '' === $exclusion['sql']
+				? '(a.title LIKE %s OR u.display_name LIKE %s OR u.user_email LIKE %s)'
+				: '(a.title LIKE %s OR ((u.display_name LIKE %s OR u.user_email LIKE %s) AND ' . $exclusion['sql'] . '))';
+			$where_values    = array_merge( $where_values, [ $like_term, $like_term, $like_term ], $exclusion['args'] );
 		}
 
-		// Scope to current user's assignments' submissions for manage_own users,
-		// plus their own students' submissions on assignments shared with them.
-		if ( ! current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			list( $shared_sql, $shared_values ) = PressPrimer_Assignment_Capabilities::get_shared_scope_sql( get_current_user_id(), 'a.id', 's.user_id' );
-
-			$where_clauses[] = '' === $shared_sql ? 'a.author_id = %d' : "(a.author_id = %d OR {$shared_sql})";
-			$where_values[]  = get_current_user_id();
-			$where_values    = array_merge( $where_values, $shared_values );
-		}
-
-		/**
-		 * Filter the set of user IDs visible to the current user.
-		 *
-		 * Used by the Educator addon to enforce teacher data isolation.
-		 *
-		 * Return values:
-		 *   null         — no constraint (admin, or Educator not active).
-		 *   array of int — restrict to these user IDs.
-		 *   empty array  — no access.
-		 *
-		 * @since 2.0.0
-		 *
-		 * @param null|int[] $user_ids        null by default.
-		 * @param int        $current_user_id The user making the request.
-		 */
-		$visible_user_ids = apply_filters(
-			'pressprimer_assignment_visible_user_ids',
-			null,
-			get_current_user_id()
-		);
-
-		if ( null !== $visible_user_ids ) {
-			if ( empty( $visible_user_ids ) ) {
-				// No access — force empty result.
-				$this->items = [];
-				$this->set_pagination_args(
-					[
-						'total_items' => 0,
-						'per_page'    => $per_page,
-						'total_pages' => 0,
-					]
-				);
-				$columns               = $this->get_columns();
-				$hidden                = get_hidden_columns( $this->screen );
-				$sortable              = $this->get_sortable_columns();
-				$this->_column_headers = [ $columns, $hidden, $sortable ];
-				return;
-			}
-			$id_placeholders = implode( ',', array_fill( 0, count( $visible_user_ids ), '%d' ) );
-			$where_clauses[] = "s.user_id IN ({$id_placeholders})";
-			$where_values    = array_merge( $where_values, array_map( 'absint', $visible_user_ids ) );
-		}
+		// The one ownership rule (access service): authors see every
+		// submission on their assignments; teachers see their own students'
+		// work on assignments shared with them.
+		$scope           = PressPrimer_Assignment_Access_Service::submission_scope_sql( get_current_user_id(), 's', 'a' );
+		$where_clauses[] = $scope['sql'];
+		$where_values    = array_merge( $where_values, $scope['args'] );
 
 		// 2.1: Score range filter. Either bound excludes un-graded rows
 		// (s.score IS NULL); the explicit IS NOT NULL is added when either

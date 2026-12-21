@@ -57,6 +57,14 @@ class PressPrimer_Assignment_Access_Service {
 	private static $shared_assignment_ids = [];
 
 	/**
+	 * Per-request memoization of the anonymized assignments, keyed by user ID.
+	 *
+	 * @since 3.0.0
+	 * @var array<int, int[]>
+	 */
+	private static $anonymized_assignment_ids = [];
+
+	/**
 	 * Forget the memoized visibility and sharing lists.
 	 *
 	 * Call it after changing group membership or distributions in the same
@@ -65,8 +73,9 @@ class PressPrimer_Assignment_Access_Service {
 	 * @since 3.0.0
 	 */
 	public static function flush_cache() {
-		self::$visible_user_ids      = [];
-		self::$shared_assignment_ids = [];
+		self::$visible_user_ids          = [];
+		self::$shared_assignment_ids     = [];
+		self::$anonymized_assignment_ids = [];
 	}
 
 	/**
@@ -354,6 +363,111 @@ class PressPrimer_Assignment_Access_Service {
 		self::$shared_assignment_ids[ $user_id ] = $ids;
 
 		return $ids;
+	}
+
+	/**
+	 * Get the assignments whose submissions stay anonymous until returned.
+	 *
+	 * Wraps the pressprimer_assignment_anonymized_assignment_ids filter,
+	 * which Enterprise 3.0 answers. Searches and sorts use it so a student's
+	 * name can't single out an anonymous submission.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $user_id The user searching.
+	 * @return int[] Assignment IDs.
+	 */
+	public static function get_anonymized_assignment_ids( $user_id ) {
+		$user_id = absint( $user_id );
+
+		if ( isset( self::$anonymized_assignment_ids[ $user_id ] ) ) {
+			return self::$anonymized_assignment_ids[ $user_id ];
+		}
+
+		/**
+		 * Filters the assignments whose submissions stay anonymous until returned.
+		 *
+		 * List and queue searches don't match a student's name or email on
+		 * those submissions while they aren't returned.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param int[] $assignment_ids Assignment IDs.
+		 * @param int   $user_id        The user searching.
+		 */
+		$ids = apply_filters( 'pressprimer_assignment_anonymized_assignment_ids', self::get_legacy_anonymized_assignment_ids(), $user_id );
+		$ids = array_values( array_unique( array_filter( array_map( 'absint', (array) $ids ) ) ) );
+
+		self::$anonymized_assignment_ids[ $user_id ] = $ids;
+
+		return $ids;
+	}
+
+	/**
+	 * Build the condition that keeps a name search off anonymous submissions.
+	 *
+	 * AND it with the name and email match: rows on anonymized assignments
+	 * that aren't returned yet never match.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @throws InvalidArgumentException When the alias isn't one to three lowercase letters.
+	 *
+	 * @param int    $user_id          The user searching.
+	 * @param string $submission_alias Alias of the submissions table.
+	 * @return array Condition as [ 'sql' => string, 'args' => array ]; sql is '' when nothing is anonymous.
+	 */
+	public static function anonymous_search_exclusion( $user_id, $submission_alias = 's' ) {
+		self::assert_alias( $submission_alias, false );
+
+		$ids = self::get_anonymized_assignment_ids( $user_id );
+
+		if ( empty( $ids ) ) {
+			return [
+				'sql'  => '',
+				'args' => [],
+			];
+		}
+
+		$s = $submission_alias;
+
+		return [
+			'sql'  => 'NOT (' . $s . '.assignment_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ') AND ' . $s . '.status <> %s)',
+			'args' => array_merge( $ids, [ PressPrimer_Assignment_Submission::STATUS_RETURNED ] ),
+		];
+	}
+
+	/**
+	 * Read Enterprise 2.x's anonymous-grading flag.
+	 *
+	 * Enterprise 2.x masks names in rows itself but doesn't answer the 3.0
+	 * filter, and 3.0 moves searches into SQL. Until Enterprise is updated,
+	 * its per-assignment flag keeps those searches off anonymous work, as
+	 * 2.2.5's search over masked rows did. Remove in 4.0.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return int[] Assignment IDs, or none when Enterprise 3.0+ or no Enterprise.
+	 */
+	private static function get_legacy_anonymized_assignment_ids() {
+		if ( ! defined( 'PRESSPRIMER_ASSIGNMENT_ENTERPRISE_VERSION' )
+			|| version_compare( PRESSPRIMER_ASSIGNMENT_ENTERPRISE_VERSION, '3.0.0-dev', '>=' ) ) {
+			return [];
+		}
+
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'ppa_assignments';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Once per request, for a column only Enterprise adds.
+		$has_column = $wpdb->get_var( $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, 'anonymize_grading' ) );
+
+		if ( ! $has_column ) {
+			return [];
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Once per request per user.
+		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM %i WHERE anonymize_grading = %d', $table, 1 ) ) );
 	}
 
 	/**

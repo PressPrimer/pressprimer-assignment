@@ -484,17 +484,14 @@ class PressPrimer_Assignment_File_Service {
 			);
 		}
 
-		// Check permissions: user must be the submitter, the grader, or an admin.
+		// Check permissions: the submitter, or anyone the access rule lets
+		// open the submission (its assignment's author, a teacher it's
+		// shared with for their own student, a manage_all user).
 		$current_user_id = get_current_user_id();
-		$can_access      = false;
-
-		if ( $current_user_id === (int) $submission->user_id ) {
-			$can_access = true;
-		} elseif ( $submission->grader_id && $current_user_id === (int) $submission->grader_id ) {
-			$can_access = true;
-		} elseif ( current_user_can( 'manage_options' ) ) {
-			$can_access = true;
-		}
+		$can_access      = $current_user_id && (
+			$current_user_id === (int) $submission->user_id
+			|| PressPrimer_Assignment_Access_Service::can_access_submission( $submission, $current_user_id )
+		);
 
 		/**
 		 * Filters whether a user can access a submission file.

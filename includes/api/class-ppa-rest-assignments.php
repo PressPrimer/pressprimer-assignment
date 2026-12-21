@@ -144,24 +144,6 @@ class PressPrimer_Assignment_REST_Assignments {
 	}
 
 	/**
-	 * Check if the current user can access a specific assignment
-	 *
-	 * Returns true for admins. For manage_own users, checks that
-	 * the assignment's author_id matches the current user.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
-	 * @return bool True if user can access the assignment.
-	 */
-	private function can_access_assignment( $assignment ) {
-		if ( current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			return true;
-		}
-		return (int) $assignment->author_id === get_current_user_id();
-	}
-
-	/**
 	 * Get collection parameters for list endpoint
 	 *
 	 * @since 1.0.0
@@ -425,7 +407,7 @@ class PressPrimer_Assignment_REST_Assignments {
 			);
 		}
 
-		if ( ! $this->can_access_assignment( $assignment ) ) {
+		if ( ! PressPrimer_Assignment_Access_Service::can_view_assignment( $assignment, get_current_user_id() ) ) {
 			return new WP_Error(
 				'pressprimer_assignment_forbidden',
 				__( 'You do not have permission to access this assignment.', 'pressprimer-assignment' ),
@@ -451,6 +433,14 @@ class PressPrimer_Assignment_REST_Assignments {
 			return $data;
 		}
 
+		$categories = $request->get_param( 'categories' );
+		if ( is_array( $categories ) ) {
+			$valid = PressPrimer_Assignment_Assignment::validate_category_ids( array_map( 'absint', $categories ) );
+			if ( is_wp_error( $valid ) ) {
+				return $valid;
+			}
+		}
+
 		// Set author to current user.
 		$data['author_id'] = get_current_user_id();
 
@@ -466,10 +456,9 @@ class PressPrimer_Assignment_REST_Assignments {
 
 		$assignment = PressPrimer_Assignment_Assignment::get( $assignment_id );
 
-		// Handle category assignment.
-		$categories = $request->get_param( 'categories' );
+		// Handle category assignment (validated above; only usable ones attach).
 		if ( is_array( $categories ) ) {
-			$assignment->set_categories( array_map( 'absint', $categories ) );
+			$assignment->set_categories( array_map( 'absint', $categories ), get_current_user_id() );
 		}
 
 		// Clear dashboard statistics cache (assignment count changed).
@@ -516,7 +505,7 @@ class PressPrimer_Assignment_REST_Assignments {
 			);
 		}
 
-		if ( ! $this->can_access_assignment( $assignment ) ) {
+		if ( ! PressPrimer_Assignment_Access_Service::can_edit_assignment( $assignment, get_current_user_id() ) ) {
 			return new WP_Error(
 				'pressprimer_assignment_forbidden',
 				__( 'You do not have permission to edit this assignment.', 'pressprimer-assignment' ),
@@ -528,6 +517,14 @@ class PressPrimer_Assignment_REST_Assignments {
 
 		if ( is_wp_error( $data ) ) {
 			return $data;
+		}
+
+		$categories = $request->get_param( 'categories' );
+		if ( is_array( $categories ) ) {
+			$valid = PressPrimer_Assignment_Assignment::validate_category_ids( array_map( 'absint', $categories ) );
+			if ( is_wp_error( $valid ) ) {
+				return $valid;
+			}
 		}
 
 		// Track which fields changed for the audit log.
@@ -551,10 +548,10 @@ class PressPrimer_Assignment_REST_Assignments {
 			);
 		}
 
-		// Handle category assignment.
-		$categories = $request->get_param( 'categories' );
+		// Handle category assignment (validated above). Categories the user
+		// may not use aren't attached, and existing links to them are kept.
 		if ( is_array( $categories ) ) {
-			$assignment->set_categories( array_map( 'absint', $categories ) );
+			$assignment->set_categories( array_map( 'absint', $categories ), get_current_user_id() );
 		}
 
 		// Clear dashboard statistics cache (status or other stats-relevant fields may have changed).
@@ -638,67 +635,14 @@ class PressPrimer_Assignment_REST_Assignments {
 			);
 		}
 
-		if ( ! $this->can_access_assignment( $assignment ) ) {
-			return new WP_Error(
-				'pressprimer_assignment_forbidden',
-				__( 'You do not have permission to delete this assignment.', 'pressprimer-assignment' ),
-				[ 'status' => 403 ]
-			);
-		}
-
-		// Capture title before deletion for audit log.
-		$assignment_title = $assignment->title;
-
-		/**
-		 * Fires before an assignment is deleted.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param PressPrimer_Assignment_Assignment $assignment The assignment being deleted.
-		 */
-		do_action( 'pressprimer_assignment_before_delete', $assignment );
-
-		$result = $assignment->delete();
+		// One delete path for REST and wp-admin: the author only while the
+		// assignment has no submissions (409), administrators always; the
+		// model fires the delete hooks.
+		$result = $assignment->delete_for_user( get_current_user_id() );
 
 		if ( is_wp_error( $result ) ) {
-			return new WP_Error(
-				$result->get_error_code(),
-				$result->get_error_message(),
-				[ 'status' => 500 ]
-			);
+			return $result;
 		}
-
-		/**
-		 * Fires after an assignment is deleted.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param int $id The deleted assignment ID.
-		 */
-		do_action( 'pressprimer_assignment_deleted', $id );
-
-		/**
-		 * Fire audit log event for assignment deleted.
-		 *
-		 * Enterprise addon listens to this and writes to the audit log.
-		 * When Enterprise is not active, this hook fires harmlessly.
-		 *
-		 * @since 2.0.0
-		 *
-		 * @param string $event_type  Event identifier.
-		 * @param string $object_type Object type affected.
-		 * @param int    $object_id   Object ID.
-		 * @param array  $data        Additional context.
-		 */
-		do_action(
-			'pressprimer_assignment_log_event',
-			'assignment.deleted',
-			'assignment',
-			$id,
-			[
-				'title' => $assignment_title,
-			]
-		);
 
 		return rest_ensure_response(
 			[
@@ -711,23 +655,19 @@ class PressPrimer_Assignment_REST_Assignments {
 	/**
 	 * Permission check for the duplicate endpoint.
 	 *
-	 * Allows admins (manage_all) and any user with manage_own whose visibility
-	 * scope (per the pressprimer_assignment_visible_user_ids filter) covers the
-	 * source assignment's author. Without the Educator addon, the visibility
-	 * filter returns null and the manage_own branch effectively requires the
-	 * source to be authored by the current user.
+	 * Allows the source's author and manage_all users (the access service's
+	 * edit rule). Before 3.0 this used the visibility filter, so a teacher
+	 * with Educator couldn't copy their own assignment.
 	 *
 	 * @since 2.1.0
+	 * @since 3.0.0 Author or manage_all.
 	 *
 	 * @param WP_REST_Request $request Full data about the request.
-	 * @return bool|WP_Error True if permitted; WP_Error otherwise.
+	 * @return bool True if permitted.
 	 */
 	public function check_duplicate_permission( $request ) {
-		if ( current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			return true;
-		}
-
-		if ( ! current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_OWN ) ) {
+		if ( ! current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_OWN )
+			&& ! current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
 			return false;
 		}
 
@@ -739,25 +679,8 @@ class PressPrimer_Assignment_REST_Assignments {
 			return true;
 		}
 
-		// The source's author must be in the current user's visibility scope.
-		// Educator hooks pressprimer_assignment_visible_user_ids to enforce
-		// teacher data isolation; without it, the filter returns null and
-		// we fall back to "is the source authored by me?".
-		$visible_user_ids = apply_filters(
-			'pressprimer_assignment_visible_user_ids',
-			null,
-			get_current_user_id()
-		);
-
-		if ( null === $visible_user_ids ) {
-			return (int) $source->author_id === get_current_user_id();
-		}
-
-		if ( empty( $visible_user_ids ) ) {
-			return false;
-		}
-
-		return in_array( (int) $source->author_id, array_map( 'absint', $visible_user_ids ), true );
+		// Only the author (or a manage_all user) may copy an assignment.
+		return PressPrimer_Assignment_Access_Service::can_edit_assignment( $source, get_current_user_id() );
 	}
 
 	/**
@@ -776,7 +699,8 @@ class PressPrimer_Assignment_REST_Assignments {
 	public function duplicate_item( $request ) {
 		$source_id = absint( $request->get_param( 'id' ) );
 
-		$result = PressPrimer_Assignment_Assignment::duplicate( $source_id );
+		$skipped = [];
+		$result  = PressPrimer_Assignment_Assignment::duplicate( $source_id, get_current_user_id(), $skipped );
 
 		if ( is_wp_error( $result ) ) {
 			$status = 500;
@@ -795,9 +719,10 @@ class PressPrimer_Assignment_REST_Assignments {
 
 		$response = rest_ensure_response(
 			[
-				'id'       => $new_id,
-				'uuid'     => $new_assign ? $new_assign->uuid : '',
-				'edit_url' => add_query_arg(
+				'id'                 => $new_id,
+				'uuid'               => $new_assign ? $new_assign->uuid : '',
+				'skipped_categories' => array_map( 'intval', $skipped ),
+				'edit_url'           => add_query_arg(
 					[
 						'page'       => 'pressprimer-assignment-assignments',
 						'action'     => 'edit',

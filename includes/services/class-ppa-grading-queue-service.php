@@ -80,16 +80,16 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 			'page'          => 1,
 		];
 
-		$args = wp_parse_args( $args, $defaults );
+		$args    = wp_parse_args( $args, $defaults );
+		$user_id = get_current_user_id();
 
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
 		$assignments_table = $wpdb->prefix . 'ppa_assignments';
 
-		// Get accessible assignment IDs (respects teacher ownership).
-		$scope          = self::get_scope();
-		$assignment_ids = $scope['ids'];
+		$assignment_id = ! empty( $args['assignment_id'] ) ? absint( $args['assignment_id'] ) : 0;
+		$latest        = self::get_latest_join( $assignment_id );
 
-		if ( empty( $assignment_ids ) ) {
+		if ( null === $latest ) {
 			return [
 				'items' => [],
 				'total' => 0,
@@ -97,12 +97,6 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 				'pages' => 0,
 			];
 		}
-
-		// Build safe IN clause from integer array.
-		$id_placeholders = implode( ',', array_fill( 0, count( $assignment_ids ), '%d' ) );
-
-		// Base WHERE params.
-		$where_params = $scope['params'];
 
 		// Status filter.
 		$statuses       = (array) $args['status'];
@@ -114,33 +108,26 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 		}
 
 		$status_placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
-		$where_params        = array_merge( $where_params, $statuses );
+		$where_sql           = "WHERE s.status IN ({$status_placeholders})";
+		$where_params        = array_values( $statuses );
+		$user_join           = '';
 
-		$where_sql = "WHERE {$scope['sql']} AND s.status IN ({$status_placeholders})";
+		// Search by student name or email, in SQL so paging and the total
+		// are right. Anonymous submissions never match.
+		$search = isset( $args['search'] ) ? sanitize_text_field( $args['search'] ) : '';
+		if ( '' !== $search ) {
+			$like_term = '%' . $wpdb->esc_like( $search ) . '%';
+			$exclusion = PressPrimer_Assignment_Access_Service::anonymous_search_exclusion( $user_id, 's' );
+			$user_join = "LEFT JOIN {$wpdb->users} u ON u.ID = s.user_id";
 
-		// Assignment filter.
-		$has_assignment_filter = ! empty( $args['assignment_id'] );
-		if ( $has_assignment_filter ) {
-			$where_sql     .= ' AND s.assignment_id = %d';
-			$where_params[] = absint( $args['assignment_id'] );
+			$where_sql   .= ' AND (u.display_name LIKE %s OR u.user_email LIKE %s)';
+			$where_params = array_merge( $where_params, [ $like_term, $like_term ] );
+
+			if ( '' !== $exclusion['sql'] ) {
+				$where_sql   .= ' AND ' . $exclusion['sql'];
+				$where_params = array_merge( $where_params, $exclusion['args'] );
+			}
 		}
-
-		// Only show the most recent submission per user/assignment pair.
-		// The subquery finds the latest submission ID (regardless of status,
-		// excluding drafts) for each (user_id, assignment_id) group. The
-		// outer WHERE then filters to only show pending statuses. This
-		// ensures that once the latest submission is graded/returned,
-		// older submissions do NOT resurface in the queue.
-		$latest_subquery_where  = "WHERE assignment_id IN ({$id_placeholders}) AND status != 'draft'";
-		$latest_subquery_params = $assignment_ids;
-
-		if ( $has_assignment_filter ) {
-			$latest_subquery_where   .= ' AND assignment_id = %d';
-			$latest_subquery_params[] = absint( $args['assignment_id'] );
-		}
-
-		$latest_join   = "JOIN (SELECT MAX(id) AS latest_id FROM {$submissions_table} {$latest_subquery_where} GROUP BY user_id, assignment_id) latest ON s.id = latest.latest_id";
-		$latest_params = $latest_subquery_params;
 
 		// Pagination.
 		$per_page = min( absint( $args['per_page'] ), 100 );
@@ -154,15 +141,14 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 
 		$is_asc = 'ASC' === strtoupper( $args['order'] );
 
-		// Get total count (separate query per CLAUDE.md rules).
-		// Params must follow SQL placeholder order: subquery (JOIN) first, then outer WHERE.
-		$count_params = array_merge( $latest_params, $where_params );
+		// Params follow placeholder order: the latest-submission join first, then the outer WHERE.
+		$count_params = array_merge( $latest['params'], $where_params );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$total = (int) $wpdb->get_var(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (assignment IDs + statuses + optional assignment filter + subquery params).
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (scope + statuses + search).
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$submissions_table} s JOIN {$assignments_table} a ON s.assignment_id = a.id {$latest_join} {$where_sql}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, WHERE and JOIN built with placeholders.
+				"SELECT COUNT(*) FROM {$submissions_table} s JOIN {$assignments_table} a ON s.assignment_id = a.id {$latest['sql']} {$user_join} {$where_sql}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, JOIN and WHERE built with placeholders.
 				$count_params
 			)
 		);
@@ -172,26 +158,24 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 			s.submitted_at, s.created_at, s.submission_number,
 			a.title AS assignment_title, a.max_points';
 
-		// Params must follow SQL placeholder order: subquery (JOIN) first, then outer WHERE, then LIMIT.
-		$limit_params = array_merge( $latest_params, $where_params, [ $per_page, $offset ] );
-
-		$orderby_col = self::$allowed_orderby[ $orderby_key ];
+		$limit_params = array_merge( $latest['params'], $where_params, [ $per_page, $offset ] );
+		$orderby_col  = self::$allowed_orderby[ $orderby_key ];
 
 		if ( $is_asc ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$rows = $wpdb->get_results(
-				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (assignment IDs + statuses + optional assignment filter + subquery params + pagination).
+				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (scope + statuses + search + pagination).
 				$wpdb->prepare(
-					"SELECT {$select_fields} FROM {$submissions_table} s JOIN {$assignments_table} a ON s.assignment_id = a.id {$latest_join} {$where_sql} ORDER BY {$orderby_col} ASC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist.
+					"SELECT {$select_fields} FROM {$submissions_table} s JOIN {$assignments_table} a ON s.assignment_id = a.id {$latest['sql']} {$user_join} {$where_sql} ORDER BY {$orderby_col} ASC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist.
 					$limit_params
 				)
 			);
 		} else {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$rows = $wpdb->get_results(
-				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (assignment IDs + statuses + optional assignment filter + subquery params + pagination).
+				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (scope + statuses + search + pagination).
 				$wpdb->prepare(
-					"SELECT {$select_fields} FROM {$submissions_table} s JOIN {$assignments_table} a ON s.assignment_id = a.id {$latest_join} {$where_sql} ORDER BY {$orderby_col} DESC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist.
+					"SELECT {$select_fields} FROM {$submissions_table} s JOIN {$assignments_table} a ON s.assignment_id = a.id {$latest['sql']} {$user_join} {$where_sql} ORDER BY {$orderby_col} DESC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist.
 					$limit_params
 				)
 			);
@@ -213,10 +197,6 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 		 * submissions-list filter; used by the Enterprise addon to apply
 		 * per-assignment anonymous grading masking.
 		 *
-		 * Applied here, before the search, so every consumer (the wp-admin
-		 * list and the REST queue) gets masked rows and a name search can't
-		 * single out an anonymized submission.
-		 *
 		 * @since 2.1.0
 		 * @since 2.2.5 Applied in the queue service instead of the list table.
 		 *
@@ -224,23 +204,6 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 		 */
 		foreach ( $items as $i => $item ) {
 			$items[ $i ] = apply_filters( 'pressprimer_assignment_grading_queue_row', $item );
-		}
-
-		// Post-query search filter (searches user display_name and email).
-		if ( ! empty( $args['search'] ) ) {
-			$search_lower = strtolower( sanitize_text_field( $args['search'] ) );
-			$items        = array_values(
-				array_filter(
-					$items,
-					function ( $item ) use ( $search_lower ) {
-						return false !== strpos( strtolower( $item->student_name ), $search_lower )
-							|| false !== strpos( strtolower( $item->student_email ), $search_lower );
-					}
-				)
-			);
-
-			// When searching, total reflects filtered count.
-			$total = count( $items );
 		}
 
 		return [
@@ -254,8 +217,8 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 	/**
 	 * Get count of pending submissions for menu badge
 	 *
-	 * Returns the number of submissions in "submitted" or "grading"
-	 * status across all accessible assignments.
+	 * Returns the number of submissions waiting in the grading queue
+	 * that the current user may open.
 	 *
 	 * @since 1.0.0
 	 *
@@ -265,32 +228,18 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 		global $wpdb;
 
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
+		$latest            = self::get_latest_join( 0 );
 
-		$scope          = self::get_scope();
-		$assignment_ids = $scope['ids'];
-
-		if ( empty( $assignment_ids ) ) {
+		if ( null === $latest ) {
 			return 0;
 		}
 
-		$id_placeholders = implode( ',', array_fill( 0, count( $assignment_ids ), '%d' ) );
-
-		// Count only the latest submission per user/assignment pair
-		// to match the grading queue display. The subquery finds the
-		// latest submission regardless of status (excluding drafts);
-		// the outer WHERE filters to pending statuses only.
-		$params = array_merge(
-			$assignment_ids,
-			$scope['params'],
-			[ 'submitted', 'grading', 'graded' ]
-		);
-
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		return (int) $wpdb->get_var(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (assignment IDs for subquery + assignment IDs + 3 status strings for outer WHERE).
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (scope + 3 statuses).
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$submissions_table} s JOIN (SELECT MAX(id) AS latest_id FROM {$submissions_table} WHERE assignment_id IN ({$id_placeholders}) AND status != 'draft' GROUP BY user_id, assignment_id) latest ON s.id = latest.latest_id WHERE {$scope['sql']} AND s.status IN (%s, %s, %s)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, IN clauses use placeholders.
-				$params
+				"SELECT COUNT(*) FROM {$submissions_table} s {$latest['sql']} WHERE s.status IN (%s, %s, %s)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, JOIN built with placeholders.
+				array_merge( $latest['params'], [ 'submitted', 'grading', 'graded' ] )
 			)
 		);
 	}
@@ -298,8 +247,8 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 	/**
 	 * Get next submission in queue after grading
 	 *
-	 * Returns the next oldest pending submission ID, useful for
-	 * sequential grading workflow navigation.
+	 * Returns the next oldest pending submission ID the current user may
+	 * open, for sequential grading.
 	 *
 	 * @since 1.0.0
 	 *
@@ -311,33 +260,18 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
 		$current_id        = absint( $current_id );
+		$latest            = self::get_latest_join( 0 );
 
-		$scope          = self::get_scope();
-		$assignment_ids = $scope['ids'];
-
-		if ( empty( $assignment_ids ) ) {
+		if ( null === $latest ) {
 			return null;
 		}
 
-		$id_placeholders = implode( ',', array_fill( 0, count( $assignment_ids ), '%d' ) );
-
-		// Only consider the latest submission per user/assignment pair.
-		// Subquery excludes drafts but includes all other statuses so
-		// that graded/returned submissions block older ones from appearing.
-		$params = array_merge(
-			$assignment_ids,
-			$scope['params'],
-			[ 'submitted', 'grading', $current_id ]
-		);
-
-		// Get the next oldest pending submission (FIFO), restricted to
-		// the latest submission per user/assignment.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$next_id = $wpdb->get_var(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (assignment IDs for subquery + assignment IDs + statuses + current_id).
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (scope + statuses + current_id).
 			$wpdb->prepare(
-				"SELECT s.id FROM {$submissions_table} s JOIN (SELECT MAX(id) AS latest_id FROM {$submissions_table} WHERE assignment_id IN ({$id_placeholders}) AND status != 'draft' GROUP BY user_id, assignment_id) latest ON s.id = latest.latest_id WHERE {$scope['sql']} AND s.status IN (%s, %s) AND s.id != %d ORDER BY s.submitted_at ASC, s.created_at ASC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, IN clauses use placeholders.
-				$params
+				"SELECT s.id FROM {$submissions_table} s {$latest['sql']} WHERE s.status IN (%s, %s) AND s.id != %d ORDER BY s.submitted_at ASC, s.created_at ASC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, JOIN built with placeholders.
+				array_merge( $latest['params'], [ 'submitted', 'grading', $current_id ] )
 			)
 		);
 
@@ -345,89 +279,67 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 	}
 
 	/**
-	 * Get the queue scope for the current user
+	 * Build the join that keeps each student's latest submission per assignment
 	 *
-	 * Teachers see every submission on their own assignments, and only
-	 * their own students' submissions on assignments shared with them.
-	 * The latest-submission subqueries keep using the plain ID list; the
-	 * outer WHERE uses the scoped condition.
+	 * Only the latest non-draft submission of each (student, assignment)
+	 * pair counts, on published assignments, within the current user's
+	 * scope (the access service's rule). Once the latest is graded or
+	 * returned, older attempts don't resurface.
 	 *
-	 * @since 2.2.4
+	 * @since 3.0.0
 	 *
-	 * @return array {
-	 *     @type int[]  $ids    Accessible assignment IDs.
-	 *     @type string $sql    Outer WHERE condition on the `s` alias, with placeholders.
-	 *     @type array  $params Values for the condition's placeholders.
+	 * @param int $assignment_id Limit to one assignment, or 0.
+	 * @return array|null {
+	 *     Null when the legacy accessible-assignments filter leaves nothing.
+	 *
+	 *     @type string $sql    JOIN clause on the `s` alias, with placeholders.
+	 *     @type array  $params Values for its placeholders.
 	 * }
 	 */
-	private static function get_scope() {
-		$ids   = self::get_accessible_assignment_ids();
-		$in    = 's.assignment_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')';
-		$scope = [
-			'ids'    => $ids,
-			'sql'    => $in,
-			'params' => $ids,
-		];
-
-		if ( empty( $ids ) || current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			return $scope;
-		}
-
-		list( $shared_sql, $shared_params ) = PressPrimer_Assignment_Capabilities::get_shared_scope_sql( get_current_user_id(), 's.assignment_id', 's.user_id' );
-
-		if ( '' === $shared_sql ) {
-			return $scope;
-		}
-
-		$own_ids = array_values( array_intersect( $ids, self::get_own_assignment_ids() ) );
-
-		if ( $own_ids ) {
-			$own_sql      = 's.assignment_id IN (' . implode( ',', array_fill( 0, count( $own_ids ), '%d' ) ) . ')';
-			$scope['sql'] = "{$in} AND ({$own_sql} OR {$shared_sql})";
-		} else {
-			$scope['sql'] = "{$in} AND {$shared_sql}";
-		}
-
-		$scope['params'] = array_merge( $ids, $own_ids, $shared_params );
-
-		return $scope;
-	}
-
-	/**
-	 * Get the published assignments the current user created
-	 *
-	 * @since 2.2.4
-	 *
-	 * @return int[] Assignment IDs.
-	 */
-	private static function get_own_assignment_ids() {
+	private static function get_latest_join( $assignment_id ) {
 		global $wpdb;
 
-		$table = $wpdb->prefix . 'ppa_assignments';
+		$submissions_table = $wpdb->prefix . 'ppa_submissions';
+		$assignments_table = $wpdb->prefix . 'ppa_assignments';
+		$scope             = PressPrimer_Assignment_Access_Service::submission_scope_sql( get_current_user_id(), 'sl', 'al' );
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$ids = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT id FROM {$table} WHERE status = 'published' AND author_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix.
-				get_current_user_id()
-			)
-		);
+		$where  = "al.status = 'published' AND sl.status != 'draft' AND " . $scope['sql'];
+		$params = $scope['args'];
 
-		return array_map( 'intval', $ids );
+		if ( $assignment_id > 0 ) {
+			$where   .= ' AND sl.assignment_id = %d';
+			$params[] = $assignment_id;
+		}
+
+		// The 1.0 filter on accessible assignment IDs still narrows the queue
+		// when something hooks it.
+		if ( has_filter( 'pressprimer_assignment_accessible_assignment_ids' ) ) {
+			$ids = self::get_accessible_assignment_ids();
+
+			if ( empty( $ids ) ) {
+				return null;
+			}
+
+			$where .= ' AND sl.assignment_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')';
+			$params = array_merge( $params, $ids );
+		}
+
+		return [
+			'sql'    => "JOIN (SELECT MAX(sl.id) AS latest_id FROM {$submissions_table} sl JOIN {$assignments_table} al ON al.id = sl.assignment_id WHERE {$where} GROUP BY sl.user_id, sl.assignment_id) latest ON s.id = latest.latest_id",
+			'params' => $params,
+		];
 	}
 
 	/**
 	 * Get accessible assignment IDs for current user
 	 *
-	 * Returns IDs of all published assignments the current user
-	 * can access. Users with manage_all see all assignments.
-	 * Users with only manage_own see their own assignments, plus
-	 * assignments shared with them (see get_scope() for the student
-	 * limit on those). The filter hook allows addons to further
-	 * customize access.
+	 * Returns the published assignments the current user may view: all of
+	 * them for manage_all users, otherwise their own plus those shared with
+	 * them.
 	 *
 	 * @since 1.0.0
 	 * @since 2.2.4 Includes assignments shared with teachers.
+	 * @since 3.0.0 Uses the access service.
 	 *
 	 * @return array Array of integer assignment IDs.
 	 */
@@ -437,29 +349,25 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 		$table   = $wpdb->prefix . 'ppa_assignments';
 		$user_id = get_current_user_id();
 
-		// Built-in ownership scoping: manage_own users see only their own.
-		if ( ! current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			$ids        = self::get_own_assignment_ids();
-			$shared_ids = PressPrimer_Assignment_Capabilities::get_shared_assignment_ids( $user_id );
-
-			if ( $shared_ids ) {
-				$placeholders = implode( ',', array_fill( 0, count( $shared_ids ), '%d' ) );
-
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-				$published_shared = $wpdb->get_col(
-					$wpdb->prepare(
-						"SELECT id FROM {$table} WHERE status = 'published' AND id IN ({$placeholders})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix, $placeholders is a generated string of %d tokens.
-						$shared_ids
-					)
-				);
-
-				$ids = array_values( array_unique( array_merge( $ids, array_map( 'intval', $published_shared ) ) ) );
-			}
-		} else {
+		if ( user_can( $user_id, PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$ids = $wpdb->get_col(
-				"SELECT id FROM {$table} WHERE status = 'published'" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table from $wpdb->prefix.
+				"SELECT id FROM {$table} WHERE status = 'published'" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
 			);
+		} elseif ( user_can( $user_id, PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_OWN ) ) {
+			$shared_ids = PressPrimer_Assignment_Access_Service::get_shared_assignment_ids( $user_id );
+			$shared_sql = $shared_ids ? ' OR id IN (' . implode( ',', array_fill( 0, count( $shared_ids ), '%d' ) ) . ')' : '';
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$ids = $wpdb->get_col(
+				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from shared assignment IDs.
+				$wpdb->prepare(
+					"SELECT id FROM {$table} WHERE status = 'published' AND (author_id = %d{$shared_sql})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, $shared_sql is a generated string of %d tokens.
+					array_merge( [ $user_id ], $shared_ids )
+				)
+			);
+		} else {
+			$ids = [];
 		}
 
 		$ids = array_map( 'intval', $ids );
@@ -475,7 +383,7 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 		 * @param int[] $ids     Array of assignment IDs.
 		 * @param int   $user_id Current user ID.
 		 */
-		return apply_filters( 'pressprimer_assignment_accessible_assignment_ids', $ids, $user_id );
+		return array_values( array_map( 'absint', (array) apply_filters( 'pressprimer_assignment_accessible_assignment_ids', $ids, $user_id ) ) );
 	}
 
 	/**

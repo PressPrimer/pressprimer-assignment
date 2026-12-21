@@ -46,6 +46,7 @@ class PressPrimer_Assignment_Admin_Assignments {
 		add_action( 'admin_notices', [ $this, 'admin_notices' ] );
 
 		// Add screen options on the right hook.
+		add_action( 'current_screen', [ $this, 'guard_edit_access' ], 1 );
 		add_action( 'current_screen', [ $this, 'maybe_add_screen_options' ] );
 
 		// Save screen options.
@@ -176,6 +177,32 @@ class PressPrimer_Assignment_Admin_Assignments {
 	}
 
 	/**
+	 * Refuse the editor to users who may not edit the assignment
+	 *
+	 * Runs on current_screen, before the editor or any add-on loads data
+	 * for the assignment in the URL.
+	 *
+	 * @since 3.0.0
+	 */
+	public function guard_edit_access() {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only routing parameters.
+		$page   = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+		$id     = isset( $_GET['assignment'] ) ? absint( wp_unslash( $_GET['assignment'] ) ) : 0;
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		if ( 'pressprimer-assignment-assignments' !== $page || 'edit' !== $action || ! $id ) {
+			return;
+		}
+
+		$assignment = PressPrimer_Assignment_Assignment::get( $id );
+
+		if ( $assignment && ! PressPrimer_Assignment_Access_Service::can_edit_assignment( $assignment, get_current_user_id() ) ) {
+			wp_die( esc_html__( 'You can\'t edit this assignment.', 'pressprimer-assignment' ), '', [ 'response' => 403 ] );
+		}
+	}
+
+	/**
 	 * Display admin notices
 	 *
 	 * @since 1.0.0
@@ -229,6 +256,23 @@ class PressPrimer_Assignment_Admin_Assignments {
 					printf(
 						/* translators: %d: number of assignments moved to draft */
 						esc_html( _n( '%d assignment moved to draft.', '%d assignments moved to draft.', $count, 'pressprimer-assignment' ) ),
+						(int) $count
+					);
+					?>
+				</p>
+			</div>
+			<?php
+		}
+
+		if ( isset( $_GET['skipped_categories'] ) && absint( wp_unslash( $_GET['skipped_categories'] ) ) > 0 ) {
+			$count = absint( wp_unslash( $_GET['skipped_categories'] ) );
+			?>
+			<div class="notice notice-warning is-dismissible">
+				<p>
+					<?php
+					printf(
+						/* translators: %d: number of categories and tags left out of the copy */
+						esc_html( _n( 'The copy doesn\'t include %d category or tag you can\'t use.', 'The copy doesn\'t include %d categories or tags you can\'t use.', $count, 'pressprimer-assignment' ) ),
 						(int) $count
 					);
 					?>
@@ -491,7 +535,23 @@ class PressPrimer_Assignment_Admin_Assignments {
 		$available_categories = [];
 		$available_tags       = [];
 		if ( class_exists( 'PressPrimer_Assignment_Category' ) ) {
-			$all_categories = PressPrimer_Assignment_Category::get_categories();
+			// Only categories and tags the user may use, plus any already
+			// linked to this assignment (so their names show; saving keeps
+			// links to ones the user can't use).
+			$user_id    = get_current_user_id();
+			$linked_ids = [];
+			if ( $assignment_id ) {
+				$linked_assignment = PressPrimer_Assignment_Assignment::get( $assignment_id );
+				if ( $linked_assignment ) {
+					$linked_ids = array_map( 'intval', wp_list_pluck( $linked_assignment->get_categories(), 'id' ) );
+				}
+			}
+			$show_category = static function ( $cat ) use ( $user_id, $linked_ids ) {
+				return in_array( (int) $cat->id, $linked_ids, true )
+					|| PressPrimer_Assignment_Access_Service::can_use_category( $cat, $user_id );
+			};
+
+			$all_categories = array_filter( PressPrimer_Assignment_Category::get_categories(), $show_category );
 			foreach ( $all_categories as $cat ) {
 				$available_categories[] = [
 					'id'        => (int) $cat->id,
@@ -501,7 +561,7 @@ class PressPrimer_Assignment_Admin_Assignments {
 				];
 			}
 
-			$all_tags = PressPrimer_Assignment_Category::get_tags();
+			$all_tags = array_filter( PressPrimer_Assignment_Category::get_tags(), $show_category );
 			foreach ( $all_tags as $tag ) {
 				$available_tags[] = [
 					'id'   => (int) $tag->id,
@@ -621,10 +681,6 @@ class PressPrimer_Assignment_Admin_Assignments {
 		$assignment_id_raw = absint( wp_unslash( $_GET['assignment'] ) );
 		check_admin_referer( 'delete-assignment_' . $assignment_id_raw );
 
-		if ( ! current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			wp_die( esc_html__( 'You do not have permission to delete assignments.', 'pressprimer-assignment' ) );
-		}
-
 		$assignment_id = absint( wp_unslash( $_GET['assignment'] ) );
 		$assignment    = PressPrimer_Assignment_Assignment::get( $assignment_id );
 
@@ -632,7 +688,8 @@ class PressPrimer_Assignment_Admin_Assignments {
 			wp_die( esc_html__( 'Assignment not found.', 'pressprimer-assignment' ) );
 		}
 
-		$result = $assignment->delete();
+		// The same rule and hooks as the REST route.
+		$result = $assignment->delete_for_user( get_current_user_id() );
 
 		if ( is_wp_error( $result ) ) {
 			wp_die( esc_html( $result->get_error_message() ) );
@@ -692,9 +749,9 @@ class PressPrimer_Assignment_Admin_Assignments {
 				continue;
 			}
 
-			$result = $assignment->delete();
+			$result = $assignment->delete_for_user( get_current_user_id() );
 
-			if ( ! is_wp_error( $result ) ) {
+			if ( true === $result ) {
 				++$deleted;
 			}
 		}
@@ -776,41 +833,16 @@ class PressPrimer_Assignment_Admin_Assignments {
 	/**
 	 * Check whether the current user may duplicate the given assignment.
 	 *
-	 * Mirrors the REST endpoint's permission logic: admins always allowed,
-	 * teachers allowed when the source's author is in the visibility scope
-	 * exposed via the pressprimer_assignment_visible_user_ids filter (or, when
-	 * Educator is not active and the filter returns null, when the source is
-	 * authored by the current user).
+	 * The REST endpoint's rule: the source's author or a manage_all user.
 	 *
 	 * @since 2.1.0
+	 * @since 3.0.0 Author or manage_all, through the access service.
 	 *
 	 * @param PressPrimer_Assignment_Assignment $assignment Source assignment.
 	 * @return bool True if the user may duplicate.
 	 */
 	private function user_can_duplicate( $assignment ) {
-		if ( current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ) ) {
-			return true;
-		}
-
-		if ( ! current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_OWN ) ) {
-			return false;
-		}
-
-		$visible_user_ids = apply_filters(
-			'pressprimer_assignment_visible_user_ids',
-			null,
-			get_current_user_id()
-		);
-
-		if ( null === $visible_user_ids ) {
-			return (int) $assignment->author_id === get_current_user_id();
-		}
-
-		if ( empty( $visible_user_ids ) ) {
-			return false;
-		}
-
-		return in_array( (int) $assignment->author_id, array_map( 'absint', $visible_user_ids ), true );
+		return PressPrimer_Assignment_Access_Service::can_edit_assignment( $assignment, get_current_user_id() );
 	}
 
 	/**
@@ -840,7 +872,8 @@ class PressPrimer_Assignment_Admin_Assignments {
 			wp_die( esc_html__( 'You do not have permission to duplicate this assignment.', 'pressprimer-assignment' ) );
 		}
 
-		$new_id = PressPrimer_Assignment_Assignment::duplicate( $assignment_id );
+		$skipped = [];
+		$new_id  = PressPrimer_Assignment_Assignment::duplicate( $assignment_id, get_current_user_id(), $skipped );
 
 		if ( is_wp_error( $new_id ) ) {
 			wp_die( esc_html( $new_id->get_error_message() ) );
@@ -849,10 +882,11 @@ class PressPrimer_Assignment_Admin_Assignments {
 		wp_safe_redirect(
 			add_query_arg(
 				[
-					'page'       => 'pressprimer-assignment-assignments',
-					'action'     => 'edit',
-					'assignment' => $new_id,
-					'duplicated' => 1,
+					'page'               => 'pressprimer-assignment-assignments',
+					'action'             => 'edit',
+					'assignment'         => $new_id,
+					'duplicated'         => 1,
+					'skipped_categories' => count( $skipped ),
 				],
 				admin_url( 'admin.php' )
 			)
@@ -883,6 +917,7 @@ class PressPrimer_Assignment_Admin_Assignments {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated -- Validated above via check_admin_referer.
 		$assignment_ids = isset( $_GET['assignments'] ) ? array_map( 'absint', wp_unslash( $_GET['assignments'] ) ) : [];
 		$duplicated     = 0;
+		$skipped_total  = 0;
 
 		foreach ( $assignment_ids as $assignment_id ) {
 			$assignment = PressPrimer_Assignment_Assignment::get( $assignment_id );
@@ -895,14 +930,24 @@ class PressPrimer_Assignment_Admin_Assignments {
 				continue;
 			}
 
-			$result = PressPrimer_Assignment_Assignment::duplicate( $assignment_id );
+			$skipped = [];
+			$result  = PressPrimer_Assignment_Assignment::duplicate( $assignment_id, get_current_user_id(), $skipped );
 
 			if ( ! is_wp_error( $result ) ) {
 				++$duplicated;
+				$skipped_total += count( $skipped );
 			}
 		}
 
-		wp_safe_redirect( add_query_arg( 'duplicated', $duplicated, admin_url( 'admin.php?page=pressprimer-assignment-assignments' ) ) );
+		wp_safe_redirect(
+			add_query_arg(
+				[
+					'duplicated'         => $duplicated,
+					'skipped_categories' => $skipped_total,
+				],
+				admin_url( 'admin.php?page=pressprimer-assignment-assignments' )
+			)
+		);
 		exit;
 	}
 }
