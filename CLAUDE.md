@@ -67,10 +67,11 @@ These rules govern how AI assistants work on this codebase.
    "/Applications/Local.app/Contents/Resources/extraResources/lightning-services/php-8.2.29+0/bin/darwin-arm64/bin/php" ./vendor/bin/phpcs --standard=WordPress-Extra --sniffs=WordPress.Security.EscapeOutput,WordPress.Security.ValidatedSanitizedInput,WordPress.Security.NonceVerification,WordPress.DB.PreparedSQL --report=full path/to/file.php
    ```
 
-4. **PHP Compatibility (7.4 - 8.4)** - On new PHP files:
+4. **PHP Compatibility (7.4 and later, as CI runs it)** - On new or modified PHP files. This is CI's exact command, so a local pass means a CI pass; the open-ended `7.4-` includes PHP 8.5 deprecations:
    ```bash
-   "/Applications/Local.app/Contents/Resources/extraResources/lightning-services/php-8.2.29+0/bin/darwin-arm64/bin/php" ./vendor/bin/phpcs --standard=PHPCompatibilityWP --runtime-set testVersion 7.4-8.4 --extensions=php path/to/file.php
+   "/Applications/Local.app/Contents/Resources/extraResources/lightning-services/php-8.2.29+0/bin/darwin-arm64/bin/php" ./vendor/bin/phpcs --standard=PHPCompatibilityWP --runtime-set testVersion 7.4- --extensions=php --ignore=vendor/,node_modules/,build/,src/ path/to/file.php
    ```
+   Use `.` in place of the path to check the whole plugin before requesting commit approval.
 
 5. **JavaScript Lint** - If JavaScript was modified:
    ```bash
