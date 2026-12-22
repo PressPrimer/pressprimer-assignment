@@ -49,6 +49,7 @@ module.exports = {
 			'frontend-submission-viewer',
 			'index.js'
 		),
+		shell: path.resolve( process.cwd(), 'src', 'shell', 'index.tsx' ),
 		'blocks/assignment/index': path.resolve(
 			process.cwd(),
 			'blocks',

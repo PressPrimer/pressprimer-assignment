@@ -81,6 +81,7 @@ vendor/*/*/*.php-dist
 
 # Build Tools / Config
 webpack.config.js
+tsconfig.json
 babel.config.js
 postcss.config.js
 .babelrc

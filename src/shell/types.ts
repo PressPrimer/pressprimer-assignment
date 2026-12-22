@@ -1,0 +1,118 @@
+/**
+ * Dashboard contract types
+ *
+ * Add-on builds can import these to type their screens.
+ *
+ * @package
+ * @since 3.0.0
+ */
+
+import type { ComponentType } from 'react';
+
+export interface ShellUser {
+	id: number;
+	name: string;
+}
+
+export interface ShellRoute {
+	/** The open screen's ID. */
+	screenId: string;
+	/** The path after the screen's ID, which the screen owns. */
+	subPath: string[];
+	/** The route as it appears in the address, without '#/'. */
+	raw: string;
+}
+
+export interface NavigateOptions {
+	/** Replace the current history entry instead of adding one. */
+	replace?: boolean;
+	/** Don't ask the navigation guard, e.g. right after saving. */
+	force?: boolean;
+}
+
+export interface NavigationAttempt {
+	to: string;
+	from: string;
+	/**
+	 * 'navigate': navigate() or a menu click. 'history': back, forward or a
+	 * typed address. 'unload': reload or close; the browser asks the user
+	 * itself, so don't open a dialog for it.
+	 */
+	reason: 'navigate' | 'history' | 'unload';
+}
+
+/** Returns false to keep the user on the current route. */
+export type NavigationGuard = ( attempt: NavigationAttempt ) => boolean;
+
+/** Returns false when the navigation guard refused. */
+export type Navigate = ( route: string, options?: NavigateOptions ) => boolean;
+
+export interface ScreenProps {
+	user: ShellUser;
+	route: ShellRoute;
+	navigate: Navigate;
+	/** Set the one navigation guard, or null to clear it. Clear it on unmount. */
+	setNavigationGuard: ( guard: NavigationGuard | null ) => void;
+	/** Read a message out to screen reader users. */
+	announce: ( message: string ) => void;
+	/** For file links. apiFetch adds its own. */
+	restNonce: string;
+}
+
+export interface HomeCardProps {
+	user: ShellUser;
+	navigate: Navigate;
+}
+
+/**
+ * A screen. Throw an apiFetch error while rendering and the dashboard shows
+ * the right message for it ("You no longer have access" for a 403).
+ */
+export type ScreenComponent = ComponentType< ScreenProps >;
+export type HomeCardComponent = ComponentType< HomeCardProps >;
+
+/** window.PPA.shell */
+export interface ShellApi {
+	version: number;
+	registerScreen: ( id: string, component: ScreenComponent ) => void;
+	registerHomeCard: (
+		id: string,
+		component: HomeCardComponent,
+		options?: { order?: number }
+	) => void;
+	navigate: Navigate;
+	setNavigationGuard: ( guard: NavigationGuard | null ) => void;
+	announce: ( message: string ) => void;
+}
+
+export interface ScreenEntry {
+	id: string;
+	label: string;
+	group: string;
+	icon: string;
+	order: number;
+}
+
+/** window.pressprimerAssignmentShellData, from get_boot_payload() in PHP. */
+export interface BootData {
+	/** Null when logged out. */
+	user: ShellUser | null;
+	screens: ScreenEntry[];
+	groups: Record< string, { label: string; order: number } >;
+	homeUrl: string;
+	loginUrl: string;
+	/** Empty when registration is closed. */
+	registerUrl: string;
+	branding: { logoUrl: string; productName: string; siteName: string };
+	width: 'content' | 'wide' | 'full';
+	restNonce: string;
+	/** True when PHP rendered the page's content and the app must not. */
+	serverView: boolean;
+}
+
+declare global {
+	interface Window {
+		PPA?: { shell?: ShellApi };
+		pressprimerAssignmentShellData?: BootData;
+	}
+}

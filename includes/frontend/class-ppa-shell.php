@@ -81,6 +81,14 @@ class PressPrimer_Assignment_Shell {
 	private static $rendered_width = null;
 
 	/**
+	 * Whether the dashboard rendered content from PHP instead of the app
+	 *
+	 * @since 3.0.0
+	 * @var bool
+	 */
+	private static $server_view = false;
+
+	/**
 	 * Register hooks
 	 *
 	 * @since 3.0.0
@@ -139,11 +147,19 @@ class PressPrimer_Assignment_Shell {
 			$classes[] = 'align' . $block_align;
 		}
 
+		$content = self::get_server_view();
+
+		if ( null === $content ) {
+			$content = '<noscript>' . esc_html__( 'The dashboard needs JavaScript. Please turn it on in your browser.', 'pressprimer-assignment' ) . '</noscript>';
+		} else {
+			self::$server_view = true;
+		}
+
 		$html = sprintf(
-			'<div id="ppa-shell" class="%1$s" data-ppa-width="%2$s"><noscript>%3$s</noscript></div>',
+			'<div id="ppa-shell" class="%1$s" data-ppa-width="%2$s">%3$s</div>',
 			esc_attr( implode( ' ', $classes ) ),
 			esc_attr( $width ),
-			esc_html__( 'The dashboard needs JavaScript. Please turn it on in your browser.', 'pressprimer-assignment' )
+			$content
 		);
 
 		/**
@@ -156,6 +172,40 @@ class PressPrimer_Assignment_Shell {
 		do_action( 'pressprimer_assignment_shell_rendered', (int) get_the_ID() );
 
 		return $html;
+	}
+
+	/**
+	 * Get content that replaces the app for this request
+	 *
+	 * Logged-out visitors never get it: the app shows them the login prompt.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string|null Escaped HTML, or null for the app.
+	 */
+	private static function get_server_view() {
+		if ( ! is_user_logged_in() ) {
+			return null;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only: which view the address asks for.
+		$query_vars = map_deep( wp_unslash( $_GET ), 'sanitize_text_field' );
+
+		/**
+		 * Filters server-rendered content shown in the dashboard page instead of the app.
+		 *
+		 * Return HTML that is already escaped, such as a shortcode's output. It
+		 * isn't filtered again, because that would strip forms.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param string|null $html       Null to show the app.
+		 * @param array       $query_vars The address's query arguments, as sanitized text.
+		 * @param int         $user_id    The current user.
+		 */
+		$html = apply_filters( 'pressprimer_assignment_shell_server_view', null, $query_vars, get_current_user_id() );
+
+		return is_string( $html ) ? $html : null;
 	}
 
 	/**
@@ -285,11 +335,13 @@ class PressPrimer_Assignment_Shell {
 			] : null,
 			'screens'     => $screens,
 			'groups'      => self::get_groups(),
+			'homeUrl'     => esc_url_raw( home_url( '/' ) ),
 			'loginUrl'    => esc_url_raw( $login_url ),
 			'registerUrl' => esc_url_raw( $register_url ),
 			'branding'    => self::get_branding(),
 			'width'       => null === self::$rendered_width ? self::get_width_setting() : self::$rendered_width,
 			'restNonce'   => wp_create_nonce( 'wp_rest' ),
+			'serverView'  => self::$server_view,
 		];
 	}
 

@@ -9,6 +9,7 @@
     "check-licenses": "wp-scripts check-licenses",
     "lint:css": "wp-scripts lint-style",
     "lint:js": "wp-scripts lint-js",
+    "lint:types": "tsc",
     "format": "wp-scripts format",
     "packages-update": "wp-scripts packages-update",
     "plugin-zip": "wp-scripts build && cd /Users/Ryan/Development/wordpress-plugins/pressprimer/pressprimer-assignment && /Applications/Local.app/Contents/Resources/extraResources/lightning-services/php-8.2.29+0/bin/darwin-arm64/bin/php composer.phar install --no-dev --optimize-autoloader && rm -rf dist && mkdir -p dist/pressprimer-assignment && rsync -av --exclude-from='.distignore' ./ dist/pressprimer-assignment/ && cd dist && zip -r pressprimer-assignment.zip pressprimer-assignment && rm -rf pressprimer-assignment && cd /Users/Ryan/Development/wordpress-plugins/pressprimer/pressprimer-assignment && /Applications/Local.app/Contents/Resources/extraResources/lightning-services/php-8.2.29+0/bin/darwin-arm64/bin/php composer.phar install && echo 'Created dist/pressprimer-assignment.zip'",
@@ -20,7 +21,9 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.48.0",
-    "@wordpress/scripts": "^27.0.0"
+    "@types/react": "^18.3.33",
+    "@wordpress/scripts": "^27.0.0",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "@ant-design/icons": "^5.2.6",
