@@ -142,3 +142,43 @@ if ( ! function_exists( 'pressprimer_assignment_get_submission_lock' ) ) {
 		return $assignment ? PressPrimer_Assignment_Submission_Gate::get_lock( $assignment, $user_id ? absint( $user_id ) : get_current_user_id() ) : null;
 	}
 }
+
+if ( ! function_exists( 'pressprimer_assignment_get_dashboard_url' ) ) {
+	/**
+	 * Get the address of the site's dashboard page.
+	 *
+	 * An empty string means no published dashboard page is set, so check for
+	 * that before linking to it or relying on it.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $route Optional route in the dashboard, such as 'my-submissions/42'.
+	 * @return string URL, or ''.
+	 */
+	function pressprimer_assignment_get_dashboard_url( $route = '' ) {
+		$page = PressPrimer_Assignment_Shell::get_page();
+		$url  = $page ? get_permalink( $page ) : '';
+
+		if ( ! $url ) {
+			return '';
+		}
+
+		$route = ltrim( (string) $route, '#/' );
+
+		if ( '' !== $route ) {
+			$url .= '#/' . $route;
+		}
+
+		/**
+		 * Filters the address of the site's dashboard page.
+		 *
+		 * Doesn't run when no page is set.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param string $url   URL, including the route.
+		 * @param string $route Route, without '#/'. Empty for the dashboard itself.
+		 */
+		return apply_filters( 'pressprimer_assignment_dashboard_url', $url, $route );
+	}
+}

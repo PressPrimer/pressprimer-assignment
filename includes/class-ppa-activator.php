@@ -147,6 +147,9 @@ class PressPrimer_Assignment_Activator {
 			);
 		}
 
+		// Before the version is stored below. Each site of a network has its own.
+		$is_fresh_install = false === get_option( 'pressprimer_assignment_version' );
+
 		// Set default options
 		self::set_default_options();
 
@@ -165,7 +168,7 @@ class PressPrimer_Assignment_Activator {
 		}
 
 		// Create default pages.
-		self::create_default_pages();
+		self::create_default_pages( $is_fresh_install );
 
 		// Flush rewrite rules
 		flush_rewrite_rules();
@@ -242,13 +245,24 @@ class PressPrimer_Assignment_Activator {
 	/**
 	 * Create default pages
 	 *
-	 * Creates a "My Submissions" page with the shortcode on first activation.
-	 * Stores the page ID in settings so it can be referenced by the email service.
-	 * Only creates the page once; skips if the setting already has a valid page.
+	 * A new install gets a dashboard page. An existing one keeps its "My
+	 * Submissions" page, which is created again if it's missing, unless the
+	 * site has a dashboard page. An update never creates a dashboard page.
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 New installs get a dashboard page instead of "My Submissions".
+	 *
+	 * @param bool $is_fresh_install Whether the plugin was never active on this site.
 	 */
-	private static function create_default_pages() {
+	private static function create_default_pages( $is_fresh_install ) {
+		if ( $is_fresh_install && ! PressPrimer_Assignment_Shell::get_page() ) {
+			PressPrimer_Assignment_Shell::create_page( 'activation' );
+		}
+
+		if ( PressPrimer_Assignment_Shell::get_page() ) {
+			return;
+		}
+
 		$settings = get_option( 'pressprimer_assignment_settings', [] );
 
 		// Check if a page is already mapped and still exists.

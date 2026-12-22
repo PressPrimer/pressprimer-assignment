@@ -36,6 +36,14 @@ class PressPrimer_Assignment_Shell {
 	const HANDLE = 'ppa-shell';
 
 	/**
+	 * Option holding the site's dashboard page ID.
+	 *
+	 * @since 3.0.0
+	 * @var string
+	 */
+	const PAGE_OPTION = 'pressprimer_assignment_dashboard_page_id';
+
+	/**
 	 * Option holding the site's dashboard width.
 	 *
 	 * @since 3.0.0
@@ -219,6 +227,85 @@ class PressPrimer_Assignment_Shell {
 		$width = get_option( self::WIDTH_OPTION, 'content' );
 
 		return in_array( $width, self::WIDTHS, true ) ? $width : 'content';
+	}
+
+	/**
+	 * Get the site's dashboard page
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return WP_Post|null The page, or null when none is set or it isn't published.
+	 */
+	public static function get_page() {
+		$page_id = absint( get_option( self::PAGE_OPTION, 0 ) );
+		$page    = $page_id ? get_post( $page_id ) : null;
+
+		return $page && 'page' === $page->post_type && 'publish' === $page->post_status ? $page : null;
+	}
+
+	/**
+	 * Create a page with the dashboard and make it the site's dashboard page
+	 *
+	 * Checks no permissions, because activation can run without a user.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $source What created it: 'activation' or 'settings'.
+	 * @return WP_Post|WP_Error The page, or why it couldn't be created.
+	 */
+	public static function create_page( $source ) {
+		/**
+		 * Filters the title of the created dashboard page.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param string $title Title.
+		 */
+		$title = apply_filters( 'pressprimer_assignment_dashboard_page_title', __( 'Dashboard', 'pressprimer-assignment' ) );
+
+		/**
+		 * Filters the slug of the created dashboard page.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param string $slug Slug.
+		 */
+		$slug = apply_filters( 'pressprimer_assignment_dashboard_page_slug', 'dashboard' );
+
+		$user_id = get_current_user_id();
+		$page_id = wp_insert_post(
+			wp_slash(
+				[
+					'post_type'    => 'page',
+					'post_title'   => $title,
+					'post_name'    => sanitize_title( $slug ),
+					// Wide, so the sidebar also fits in themes with a narrow column.
+					'post_content' => '<!-- wp:pressprimer-assignment/dashboard {"align":"wide"} /-->',
+					'post_status'  => 'publish',
+					'post_author'  => $user_id ? $user_id : 1,
+				]
+			),
+			true
+		);
+
+		if ( is_wp_error( $page_id ) ) {
+			return $page_id;
+		}
+
+		update_option( self::PAGE_OPTION, $page_id );
+
+		/**
+		 * Fires after the dashboard page is created.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param int    $page_id Page ID.
+		 * @param string $source  'activation' or 'settings'.
+		 * @param int    $user_id Who created it. 0 when activated without a user, as WP-CLI does.
+		 */
+		do_action( 'pressprimer_assignment_dashboard_page_created', $page_id, $source, $user_id );
+
+		return get_post( $page_id );
 	}
 
 	/**
@@ -607,7 +694,19 @@ class PressPrimer_Assignment_Shell {
 	private static function current_post_has_shell() {
 		$post = is_singular() ? get_queried_object() : null;
 
-		return $post instanceof WP_Post && self::content_has_shell( $post->post_content );
+		return $post instanceof WP_Post && self::post_has_shell( $post );
+	}
+
+	/**
+	 * Check whether a post holds the dashboard
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param WP_Post $post Post.
+	 * @return bool True when it does.
+	 */
+	public static function post_has_shell( $post ) {
+		return self::content_has_shell( $post->post_content );
 	}
 
 	/**

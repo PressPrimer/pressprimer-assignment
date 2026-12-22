@@ -43,6 +43,16 @@ class PressPrimer_Assignment_REST_Settings {
 	public function register_routes() {
 		register_rest_route(
 			'ppa/v1',
+			'/dashboard-page',
+			[
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => [ $this, 'create_dashboard_page' ],
+				'permission_callback' => [ $this, 'check_permission' ],
+			]
+		);
+
+		register_rest_route(
+			'ppa/v1',
 			'/settings',
 			[
 				[
@@ -410,6 +420,46 @@ class PressPrimer_Assignment_REST_Settings {
 				'message' => __( 'Failed to send test email. Please check your WordPress email configuration.', 'pressprimer-assignment' ),
 			],
 			500
+		);
+	}
+
+	/**
+	 * Create the dashboard page, or return the one the site has
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return WP_REST_Response|WP_Error The page, or an error.
+	 */
+	public function create_dashboard_page() {
+		if ( ! current_user_can( 'publish_pages' ) ) {
+			return new WP_Error(
+				'cannot_publish_pages',
+				__( 'You don’t have permission to publish pages.', 'pressprimer-assignment' ),
+				[ 'status' => 403 ]
+			);
+		}
+
+		$page    = PressPrimer_Assignment_Shell::get_page();
+		$created = false;
+
+		if ( ! $page || ! PressPrimer_Assignment_Shell::post_has_shell( $page ) ) {
+			$page    = PressPrimer_Assignment_Shell::create_page( 'settings' );
+			$created = true;
+		}
+
+		if ( is_wp_error( $page ) ) {
+			$page->add_data( [ 'status' => 500 ] );
+			return $page;
+		}
+
+		return rest_ensure_response(
+			[
+				'pageId'    => $page->ID,
+				'pageTitle' => $page->post_title,
+				'editUrl'   => get_edit_post_link( $page, 'raw' ),
+				'viewUrl'   => get_permalink( $page ),
+				'created'   => $created,
+			]
 		);
 	}
 }
