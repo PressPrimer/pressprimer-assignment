@@ -1,0 +1,62 @@
+/**
+ * Rich text editor on the front-end dashboard
+ *
+ * Themes style bare buttons and fields, on hover and focus too, and outrank
+ * TinyMCE's own rules. These keep its look. Its dialogs open at the end of the
+ * page, outside the dashboard.
+ *
+ * @package PressPrimer_Assignment
+ * @since 3.0.0
+ */
+
+.ppa-shell .ppa-rich-text-editor .mce-tinymce {
+	border-color: var(--ppa-border);
+	border-radius: var(--ppa-radius-md);
+}
+
+.ppa-shell .ppa-rich-text-editor .mce-tinymce:is(:hover, :focus-within) {
+	border-color: var(--ppa-primary);
+}
+
+/* The plain field that shows if TinyMCE can't start. */
+.ppa-shell .ppa-rich-text-editor textarea {
+	box-sizing: border-box;
+	width: 100%;
+	padding: var(--ppa-space-sm);
+	background: var(--ppa-background);
+	border: 1px solid var(--ppa-border);
+	border-radius: var(--ppa-radius-md);
+	color: var(--ppa-text);
+	font: inherit;
+}
+
+:is(.ppa-shell, .mce-floatpanel) .mce-btn button:is(button, :hover, :focus, :active) {
+	min-width: 0;
+	min-height: 0;
+	background: transparent;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	color: #595959;
+	font-weight: 400;
+	letter-spacing: normal;
+	text-transform: none;
+	transform: none;
+}
+
+.mce-floatpanel .mce-primary button:is(button, :hover, :focus, :active) {
+	color: #fff;
+}
+
+.mce-floatpanel .mce-close:is(button, :hover, :focus, :active) {
+	border-radius: 0;
+	box-shadow: none;
+}
+
+.mce-floatpanel.mce-window {
+	letter-spacing: normal;
+}
+
+.mce-floatpanel input.mce-textbox:focus {
+	outline: 2px solid #0073aa;
+}

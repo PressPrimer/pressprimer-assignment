@@ -46,6 +46,8 @@
 	box-sizing: border-box;
 	min-height: 200px;
 	font-family: var(--ppa-font-sans);
+	font-weight: 400;
+	letter-spacing: normal;
 }
 
 /* Layout ----------------------------------------------------------------- */
@@ -455,6 +457,68 @@
 	font-size: inherit;
 	line-height: 1.5714285714;
 	color: inherit;
+}
+
+.ppa-shell input.ant-input-outlined:not(.ant-input-status-error, :hover, :focus) {
+	border-color: var(--ppa-border);
+}
+
+.ppa-shell input.ant-input-outlined:not(.ant-input-status-error):focus {
+	border-color: var(--ppa-primary);
+}
+
+.ppa-shell .ant-typography:is(h1, h2, h3, h4, h5) {
+	letter-spacing: normal;
+	text-transform: none;
+}
+
+.ppa-shell .ant-btn {
+	line-height: normal;
+	letter-spacing: normal;
+	text-transform: none;
+	box-shadow: none;
+}
+
+.ppa-shell .ant-btn:disabled {
+	opacity: 1;
+}
+
+/* Small buttons that are only an icon or a word. */
+.ppa-shell :is(.ant-alert-close-icon, .ant-modal-close, .ant-picker-header button):is(button, :hover, :focus, :active) {
+	min-height: 0;
+	box-shadow: none;
+}
+
+.ppa-shell :is(.ant-alert-close-icon, .ant-picker-header button):is(button, :hover, :focus, :active) {
+	background: transparent;
+	border-radius: 0;
+	color: var(--ppa-text);
+}
+
+/* A theme's focus color would make a switch that's off look on. */
+.ppa-shell .ant-switch:is(button, :hover, :focus, :active) {
+	min-height: 0;
+	box-shadow: none;
+	color: var(--ppa-text);
+}
+
+.ppa-shell .ant-switch:not(.ant-switch-checked, :disabled, :hover):focus {
+	background: rgba(0, 0, 0, 0.25);
+}
+
+.ppa-shell .ant-switch.ant-switch-checked:not(:disabled, :hover):focus {
+	background: var(--ppa-primary);
+}
+
+.ppa-shell a.ant-picker-now-btn {
+	color: var(--ppa-primary);
+	text-decoration: none;
+}
+
+.ppa-shell ul.ant-picker-time-panel-column {
+	margin: 4px 0;
+	padding: 0;
+	list-style: none;
 }
 
 /* Focus stays on a button after a click, and themes recolor it then. */

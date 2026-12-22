@@ -25,6 +25,31 @@ export function getPopupContainer( el?: Element | null ): HTMLElement {
 }
 
 /**
+ * Get the styles for a rich text editor's writing area, which is a page of its
+ * own that the dashboard's styles don't reach.
+ *
+ * @param el The editor's element.
+ * @return CSS for TinyMCE's content_style, or undefined outside the dashboard.
+ */
+export function getContentStyle( el: Element ): string | undefined {
+	const shell = el.closest( '.ppa-shell' );
+
+	if ( ! shell ) {
+		return undefined;
+	}
+
+	const styles = window.getComputedStyle( shell );
+	const get = ( name: string ) =>
+		styles.getPropertyValue( `--ppa-${ name }` );
+
+	return (
+		`body { margin: 8px; font: 14px/1.6 ${ styles.fontFamily };` +
+		` color: ${ get( 'text' ) }; background: ${ get( 'background' ) }; }` +
+		` a { color: ${ get( 'primary' ) }; }`
+	);
+}
+
+/**
  * Get Ant Design's theme from the dashboard's CSS variables.
  *
  * @param el Any element in the dashboard. Optional.

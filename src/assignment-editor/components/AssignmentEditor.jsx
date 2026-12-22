@@ -541,6 +541,7 @@ const AssignmentEditor = ( {
 								style={ { width: '100%' } }
 							>
 								<div
+									className="ppa-editor-header-row"
 									style={ {
 										display: 'flex',
 										justifyContent: 'space-between',
@@ -645,21 +646,24 @@ const AssignmentEditor = ( {
 									: 'settings'
 							}
 							onChange={ setActiveTab }
-							items={ tabItems }
+							items={ tabItems.map( ( item ) => ( {
+								...item,
+								label: (
+									<span data-tab-key={ item.key }>
+										{ item.label }
+									</span>
+								),
+							} ) ) }
 							size="large"
 						/>
 
 						{ /* Bottom Action Buttons */ }
 						<div
+							className="ppa-editor-footer"
 							style={ {
-								background: '#fff',
-								padding: '20px 24px',
-								borderRadius: 8,
-								marginTop: 20,
 								display: 'flex',
 								justifyContent: 'flex-end',
 								gap: 12,
-								boxShadow: '0 2px 8px rgba(0, 0, 0, 0.06)',
 							} }
 						>
 							<Button

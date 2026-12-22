@@ -39,6 +39,9 @@ const MountedEditor = ( { container, options } ) => {
 	const [ hasFailed, setHasFailed ] = useState( false );
 
 	const [ theme ] = useState( () => getTheme( container ) );
+	const [ direction ] = useState(
+		() => window.getComputedStyle( container ).direction
+	);
 
 	useEffect( () => {
 		let isCurrent = true;
@@ -86,6 +89,7 @@ const MountedEditor = ( { container, options } ) => {
 	return (
 		<ConfigProvider
 			theme={ theme }
+			direction={ direction }
 			getPopupContainer={ () => getPopupContainer( container ) }
 		>
 			{ data ? (

@@ -1,5 +1,8 @@
 /**
- * Assignment Editor Styles
+ * Assignment editor in wp-admin
+ *
+ * The Ant Design rules cover the whole page, because add-ons' pop-ups open
+ * outside the editor. The dashboard has its own styles, in dashboard.css.
  *
  * @package PressPrimer_Assignment
  * @since 1.0.0
@@ -16,6 +19,14 @@
 	padding: 24px;
 	border-radius: 8px;
 	margin-bottom: 20px;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.ppa-editor-footer {
+	background: #fff;
+	padding: 20px 24px;
+	border-radius: 8px;
+	margin-top: 20px;
 	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 

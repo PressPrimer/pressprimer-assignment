@@ -13,11 +13,8 @@ import { ConfigProvider, message } from 'antd';
 import { getSlotRegistry } from '../assignment-editor/slots';
 import { getTheme } from '../shell/theme';
 import { mount } from './mount';
-
-// The query makes this a separate module from wp-admin's, so each entry gets
-// its own stylesheet instead of sharing one.
-// eslint-disable-next-line import/no-unresolved
-import '../assignment-editor/style.css?editors';
+import '../assignment-editor/dashboard.css';
+import '../shared/components/RichTextEditor.dashboard.css';
 
 // Messages are outside the editor, so they need the theme too.
 ConfigProvider.config( {

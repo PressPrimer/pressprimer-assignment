@@ -392,17 +392,6 @@ class PressPrimer_Assignment_Admin_Assignments {
 	 * @param array $editor_data Data the editor starts with.
 	 */
 	private function enqueue_react_editor( array $editor_data ) {
-		// Enqueue Ant Design CSS.
-		$antd_css = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'assets/css/vendor/antd-reset.css';
-		if ( file_exists( $antd_css ) ) {
-			wp_enqueue_style(
-				'antd',
-				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/css/vendor/antd-reset.css',
-				[],
-				'5.12.0'
-			);
-		}
-
 		// Enqueue WordPress TinyMCE editor scripts (used by RichTextEditor wrapper).
 		wp_enqueue_editor();
 
@@ -410,7 +399,7 @@ class PressPrimer_Assignment_Admin_Assignments {
 		$asset_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/assignment-editor.asset.php';
 		if ( file_exists( $asset_file ) ) {
 			$asset                 = require $asset_file;
-			$asset['dependencies'] = array_unique( array_merge( $asset['dependencies'], [ 'wp-editor', 'ppa-admin', PressPrimer_Assignment_Portable_Bundles::REGISTRIES_HANDLE ] ) );
+			$asset['dependencies'] = array_unique( array_merge( $asset['dependencies'], [ 'ppa-admin', PressPrimer_Assignment_Portable_Bundles::REGISTRIES_HANDLE ] ) );
 
 			wp_enqueue_script(
 				'ppa-assignment-editor',
@@ -444,15 +433,17 @@ class PressPrimer_Assignment_Admin_Assignments {
 				);
 			}
 		} else {
-			// Fallback: use wp-element, wp-i18n, wp-api-fetch, wp-editor as dependencies.
+			// Fallback: use wp-element, wp-i18n, wp-api-fetch as dependencies.
 			wp_enqueue_script(
 				'ppa-assignment-editor',
 				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/assignment-editor.js',
-				[ 'wp-element', 'wp-i18n', 'wp-api-fetch', 'wp-editor', 'ppa-admin', PressPrimer_Assignment_Portable_Bundles::REGISTRIES_HANDLE ],
+				[ 'wp-element', 'wp-i18n', 'wp-api-fetch', 'ppa-admin', PressPrimer_Assignment_Portable_Bundles::REGISTRIES_HANDLE ],
 				PRESSPRIMER_ASSIGNMENT_VERSION,
 				true
 			);
 		}
+
+		wp_set_script_translations( 'ppa-assignment-editor', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
 		// wp_localize_script() decodes HTML entities, which would turn text
 		// such as &lt;b&gt; in the instructions into markup. Encoding first

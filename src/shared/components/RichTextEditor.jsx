@@ -23,12 +23,16 @@ import {
 	useImperativeHandle,
 } from '@wordpress/element';
 
+import { getContentStyle } from '../../shell/theme';
 import './RichTextEditor.css';
 
 let editorCounter = 0;
 
 const TOOLBAR = 'bold italic bullist numlist link undo redo';
 const PLUGINS = 'lists link';
+
+// How long to wait for TinyMCE before leaving the plain field in place.
+const MAX_WAIT = 5000;
 
 const RichTextEditor = forwardRef(
 	(
@@ -55,15 +59,17 @@ const RichTextEditor = forwardRef(
 		// Initialize the editor once after mount.
 		useEffect( () => {
 			let timeoutId;
+			const giveUpAt = Date.now() + MAX_WAIT;
 
 			const initEditor = () => {
 				if ( ! editorRef.current ) {
 					return;
 				}
 
-				if ( ! window.wp || ! window.wp.editor ) {
-					// wp.editor not loaded yet — retry until it is.
-					timeoutId = setTimeout( initEditor, 100 );
+				if ( ! window.wp?.editor?.initialize ) {
+					if ( Date.now() < giveUpAt ) {
+						timeoutId = setTimeout( initEditor, 100 );
+					}
 					return;
 				}
 
@@ -89,6 +95,7 @@ const RichTextEditor = forwardRef(
 							// few pixels of breathing room at the bottom.
 							height: rows * 24 + 36,
 							placeholder,
+							content_style: getContentStyle( editorRef.current ),
 							// Force every link to open in a new tab. Removing
 							// target_list hides the "Open in" dropdown from the
 							// Insert Link dialog so the user can't override it.
@@ -185,7 +192,9 @@ const RichTextEditor = forwardRef(
 					id={ editorId }
 					className="wp-editor-area"
 					style={ { width: '100%' } }
+					rows={ rows }
 					defaultValue={ value || '' }
+					onChange={ ( event ) => onChange?.( event.target.value ) }
 					disabled={ disabled }
 				/>
 			</div>

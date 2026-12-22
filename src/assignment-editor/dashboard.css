@@ -1,0 +1,81 @@
+/**
+ * Assignment editor on the front-end dashboard
+ *
+ * The dashboard already draws a panel around it, so the editor adds no boxes of
+ * its own. The layout follows the editor's width, not the window's.
+ *
+ * @package PressPrimer_Assignment
+ * @since 3.0.0
+ */
+
+.ppa-shell .ppa-assignment-editor-container {
+	container: ppa-editor / inline-size;
+}
+
+.ppa-shell .ppa-editor-header-row {
+	flex-wrap: wrap;
+	gap: var(--ppa-space-sm) var(--ppa-space-md);
+}
+
+.ppa-shell .ppa-editor-header-row h2.ant-typography {
+	font-size: 1.25rem;
+	line-height: 1.3;
+}
+
+.ppa-shell .ppa-editor-header-actions {
+	flex-wrap: wrap;
+}
+
+.ppa-shell .ppa-editor-footer {
+	flex-wrap: wrap;
+	margin-top: var(--ppa-space-md);
+	padding-top: var(--ppa-space-md);
+	border-top: 1px solid var(--ppa-border-light);
+}
+
+/* Fixed-width fields fit the space they have. */
+.ppa-shell
+	.ppa-assignment-editor-container
+	:is(
+		.ant-input,
+		.ant-select,
+		.ant-picker,
+		.ant-input-number,
+		.ant-input-number-group-wrapper
+	) {
+	max-width: 100%;
+}
+
+@container ppa-editor (max-width: 699.98px) {
+	/* Side-by-side fields stack. */
+	.ppa-shell .ppa-assignment-editor-container .ant-row > .ant-col {
+		flex: 0 0 100%;
+		max-width: 100%;
+	}
+
+	.ppa-shell
+		.ppa-assignment-editor-container
+		.ant-checkbox-group
+		.ant-row
+		> .ant-col {
+		flex-basis: 50%;
+		max-width: 50%;
+	}
+
+	.ppa-shell
+		.ppa-assignment-editor-container
+		:is(.ant-card-head, .ant-card-body) {
+		padding-inline: var(--ppa-space-md);
+	}
+}
+
+@container ppa-editor (max-width: 399.98px) {
+	.ppa-shell
+		.ppa-assignment-editor-container
+		.ant-checkbox-group
+		.ant-row
+		> .ant-col {
+		flex-basis: 100%;
+		max-width: 100%;
+	}
+}
