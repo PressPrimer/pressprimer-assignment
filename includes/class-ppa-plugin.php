@@ -318,6 +318,11 @@ class PressPrimer_Assignment_Plugin {
 			PressPrimer_Assignment_Shell::init();
 		}
 
+		// Register the editor's scripts for pages that open it.
+		if ( class_exists( 'PressPrimer_Assignment_Portable_Bundles' ) ) {
+			PressPrimer_Assignment_Portable_Bundles::init();
+		}
+
 		// Initialize submission handler.
 		if ( class_exists( 'PressPrimer_Assignment_Submission_Handler' ) ) {
 			$handler = new PressPrimer_Assignment_Submission_Handler();

@@ -38,6 +38,7 @@ import {
 	getLegacyRubricEditor,
 	setLegacyAssignmentId,
 } from '../legacyAddons';
+import { getPopupContainer as getShellPopupContainer } from '../../shell/theme';
 import SettingsPanel from './SettingsPanel';
 import SchedulingPanel from './SchedulingPanel';
 import FileSettingsPanel from './FileSettingsPanel';
@@ -45,6 +46,8 @@ import CategoriesPanel from './CategoriesPanel';
 import EditorSlot from './EditorSlot';
 
 const { Title, Paragraph } = Typography;
+
+const NO_THEME = {};
 
 /** The fields that aren't on the Settings tab. */
 const FIELD_TABS = {
@@ -68,12 +71,16 @@ const getFieldTab = ( name ) => FIELD_TABS[ name ] || 'settings';
  * @param {Object}   props.data            What to start with, from the editor data service.
  * @param {string}   props.surface         Where the editor runs: 'admin' or 'dashboard'.
  * @param {Object}   props.nav             Navigation adapter (see adminNav.js).
+ * @param {Object}   [props.theme]         Ant Design theme, for add-on panels.
+ * @param {Function} [props.onSaved]       Called after each save with the saved event's detail.
  * @param {Function} [props.onDirtyChange] Called with true or false when unsaved changes appear or go.
  */
 const AssignmentEditor = ( {
 	data: assignmentData,
 	surface,
 	nav,
+	theme = NO_THEME,
+	onSaved,
 	onDirtyChange,
 } ) => {
 	const dirty = useDirtyTracker( onDirtyChange );
@@ -120,7 +127,7 @@ const AssignmentEditor = ( {
 	// Pop-ups go inside the dashboard, so that its styles reach them.
 	const containerRef = useRef( null );
 	const getPopupContainer = useCallback(
-		() => containerRef.current?.closest( '.ppa-shell' ) || document.body,
+		() => getShellPopupContainer( containerRef.current ),
 		[]
 	);
 
@@ -139,7 +146,7 @@ const AssignmentEditor = ( {
 			slotHost,
 			fieldStates,
 			getPopupContainer,
-			theme: {},
+			theme,
 		} ),
 		[
 			assignmentData,
@@ -152,6 +159,7 @@ const AssignmentEditor = ( {
 			slotHost,
 			fieldStates,
 			getPopupContainer,
+			theme,
 		]
 	);
 	const tabSlots = useVisibleSlots( 'assignment.tab', editorContext );
@@ -315,13 +323,15 @@ const AssignmentEditor = ( {
 			);
 		}
 
-		emitSaved( {
+		const detail = {
 			assignmentId: savedId,
 			isNew: isCreate,
 			status: saved.status,
 			surface,
-		} );
+		};
 		setSaving( false );
+		emitSaved( detail );
+		onSaved?.( detail );
 	};
 
 	/**

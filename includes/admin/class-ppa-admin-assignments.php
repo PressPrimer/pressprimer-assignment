@@ -410,7 +410,7 @@ class PressPrimer_Assignment_Admin_Assignments {
 		$asset_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/assignment-editor.asset.php';
 		if ( file_exists( $asset_file ) ) {
 			$asset                 = require $asset_file;
-			$asset['dependencies'] = array_unique( array_merge( $asset['dependencies'], [ 'wp-editor', 'ppa-admin' ] ) );
+			$asset['dependencies'] = array_unique( array_merge( $asset['dependencies'], [ 'wp-editor', 'ppa-admin', PressPrimer_Assignment_Portable_Bundles::REGISTRIES_HANDLE ] ) );
 
 			wp_enqueue_script(
 				'ppa-assignment-editor',
@@ -448,7 +448,7 @@ class PressPrimer_Assignment_Admin_Assignments {
 			wp_enqueue_script(
 				'ppa-assignment-editor',
 				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/assignment-editor.js',
-				[ 'wp-element', 'wp-i18n', 'wp-api-fetch', 'wp-editor', 'ppa-admin' ],
+				[ 'wp-element', 'wp-i18n', 'wp-api-fetch', 'wp-editor', 'ppa-admin', PressPrimer_Assignment_Portable_Bundles::REGISTRIES_HANDLE ],
 				PRESSPRIMER_ASSIGNMENT_VERSION,
 				true
 			);

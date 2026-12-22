@@ -106,6 +106,11 @@ export const getSlotRegistry = () => {
 		 * @return {boolean} False when the slot ID is unknown, or the key or component is missing.
 		 */
 		editors.registerSlot = editors.slotRegistry.register;
+
+		// What add-ons registered before this script loaded.
+		editors.queuedSlots?.forEach( ( slot ) =>
+			editors.registerSlot( ...slot )
+		);
 	}
 
 	return editors.slotRegistry;

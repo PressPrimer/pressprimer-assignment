@@ -12,6 +12,13 @@ module.exports = {
 			'assignment-editor',
 			'index.js'
 		),
+		editors: path.resolve( process.cwd(), 'src', 'editors', 'index.js' ),
+		'editors-loader': path.resolve(
+			process.cwd(),
+			'src',
+			'editors',
+			'loader.js'
+		),
 		'grading-interface': path.resolve(
 			process.cwd(),
 			'src',

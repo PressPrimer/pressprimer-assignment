@@ -182,3 +182,20 @@ if ( ! function_exists( 'pressprimer_assignment_get_dashboard_url' ) ) {
 		return apply_filters( 'pressprimer_assignment_dashboard_url', $url, $route );
 	}
 }
+
+if ( ! function_exists( 'pressprimer_assignment_enqueue_portable_editor' ) ) {
+	/**
+	 * Let a page outside wp-admin open the assignment editor.
+	 *
+	 * Call it on wp_enqueue_scripts, only where someone who can edit
+	 * assignments may open one. Then, in the page's own script (with
+	 * ppa-editors-loader as a dependency):
+	 *
+	 *     PPA.editors.load().then( ( editors ) => editors.mount( element, { type: 'assignment', id } ) );
+	 *
+	 * @since 3.0.0
+	 */
+	function pressprimer_assignment_enqueue_portable_editor() {
+		PressPrimer_Assignment_Portable_Bundles::enqueue_editor();
+	}
+}
