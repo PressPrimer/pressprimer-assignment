@@ -295,7 +295,7 @@ class PressPrimer_Assignment_Text_Handler {
 
 		// Check if user can submit (skip for admin preview of draft assignments).
 		if ( ! $is_admin_preview ) {
-			$can_submit = $this->can_user_submit( $user_id, $assignment );
+			$can_submit = PressPrimer_Assignment_Submission_Gate::can_submit( $assignment, $user_id );
 
 			if ( is_wp_error( $can_submit ) ) {
 				wp_send_json_error(
@@ -348,33 +348,18 @@ class PressPrimer_Assignment_Text_Handler {
 		// Update submission with final content.
 		$submission->text_content = $text_content;
 		$submission->word_count   = $word_count;
-		$submission->status       = PressPrimer_Assignment_Submission::STATUS_SUBMITTED;
-		$submission->submitted_at = current_time( 'mysql', true );
 
-		$result = $submission->save();
+		$result = PressPrimer_Assignment_Submission_Gate::finalize_submission( $submission, $assignment, [ 'page_url' => wp_get_referer() ] );
 
 		if ( is_wp_error( $result ) ) {
 			wp_send_json_error(
 				[
-					'code'    => 'save_failed',
-					'message' => __( 'Failed to save submission. Please try again.', 'pressprimer-assignment' ),
+					'code'    => $result->get_error_code(),
+					'message' => $result->get_error_message(),
 				],
 				500
 			);
 		}
-
-		// Update assignment submission count.
-		$assignment->update_submission_count();
-
-		/**
-		 * Fires after a text submission is finalized.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param PressPrimer_Assignment_Submission $submission The submission instance.
-		 * @param PressPrimer_Assignment_Assignment $assignment The assignment instance.
-		 */
-		do_action( 'pressprimer_assignment_submission_submitted', $submission, $assignment );
 
 		wp_send_json_success(
 			[
@@ -410,7 +395,12 @@ class PressPrimer_Assignment_Text_Handler {
 		if ( $submission_id > 0 ) {
 			$submission = PressPrimer_Assignment_Submission::get( $submission_id );
 
-			if ( $submission && PressPrimer_Assignment_Submission::STATUS_DRAFT === $submission->status ) {
+			// A draft of another assignment is ignored: the gate checked this one.
+			if (
+				$submission
+				&& (int) $submission->assignment_id === $assignment_id
+				&& PressPrimer_Assignment_Submission::STATUS_DRAFT === $submission->status
+			) {
 				return $submission;
 			}
 		}
@@ -454,110 +444,6 @@ class PressPrimer_Assignment_Text_Handler {
 	}
 
 	/**
-	 * Check if a user can submit to an assignment
-	 *
-	 * Verifies the assignment accepts submissions and checks
-	 * resubmission limits if the user has already submitted.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param int                               $user_id    User ID.
-	 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
-	 * @return true|WP_Error True if allowed, WP_Error otherwise.
-	 */
-	private function can_user_submit( $user_id, $assignment ) {
-		$user_id = absint( $user_id );
-
-		// Count existing non-draft submissions.
-		$submitted_count = $this->count_user_submissions( $user_id, $assignment->id );
-
-		// First submission is always allowed.
-		if ( 0 === $submitted_count ) {
-			/**
-			 * Filters whether a user can submit to an assignment.
-			 *
-			 * @since 1.0.0
-			 *
-			 * @param true|WP_Error                      $can_submit True if allowed.
-			 * @param int                                $user_id    User ID.
-			 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
-			 */
-			return apply_filters( 'pressprimer_assignment_can_submit', true, $user_id, $assignment );
-		}
-
-		// This is a resubmission — check if allowed.
-		$resubmit_check = $this->check_resubmission_allowed( $user_id, $assignment );
-
-		if ( is_wp_error( $resubmit_check ) ) {
-			/** This filter is documented above. */
-			return apply_filters( 'pressprimer_assignment_can_submit', $resubmit_check, $user_id, $assignment );
-		}
-
-		/** This filter is documented above. */
-		return apply_filters( 'pressprimer_assignment_can_submit', true, $user_id, $assignment );
-	}
-
-	/**
-	 * Check if resubmission is allowed for a user
-	 *
-	 * Verifies the assignment allows resubmission and the user
-	 * has not exceeded the maximum number of resubmissions.
-	 * Resubmission requires the latest submission to be returned.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param int                               $user_id    User ID.
-	 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
-	 * @return true|WP_Error True if allowed, WP_Error otherwise.
-	 */
-	private function check_resubmission_allowed( $user_id, $assignment ) {
-		$user_id = absint( $user_id );
-
-		// Check if assignment allows resubmission.
-		if ( ! $assignment->allow_resubmission ) {
-			return new WP_Error(
-				'pressprimer_assignment_resubmission_disabled',
-				__( 'Resubmission is not allowed for this assignment.', 'pressprimer-assignment' )
-			);
-		}
-
-		// Get the user's latest submission (by submission_number).
-		$submissions = PressPrimer_Assignment_Submission::find(
-			[
-				'where'    => [
-					'user_id'       => $user_id,
-					'assignment_id' => $assignment->id,
-				],
-				'order_by' => 'submission_number',
-				'order'    => 'DESC',
-				'limit'    => 1,
-			]
-		);
-
-		if ( empty( $submissions ) ) {
-			return true;
-		}
-
-		$latest = $submissions[0];
-
-		// Allow if there's only a draft (no completed submissions yet).
-		if ( PressPrimer_Assignment_Submission::STATUS_DRAFT === $latest->status ) {
-			return true;
-		}
-
-		// Check resubmission count against the limit (0 = unlimited).
-		// Uses submission_number to match the renderer's can_user_resubmit() logic.
-		if ( (int) $assignment->max_resubmissions > 0 && $latest->submission_number >= $assignment->max_resubmissions + 1 ) {
-			return new WP_Error(
-				'pressprimer_assignment_max_resubmissions',
-				__( 'You have reached the maximum number of submissions for this assignment.', 'pressprimer-assignment' )
-			);
-		}
-
-		return true;
-	}
-
-	/**
 	 * Get the next submission number for a user/assignment pair
 	 *
 	 * Uses MAX(submission_number) rather than COUNT(*) to avoid
@@ -586,34 +472,5 @@ class PressPrimer_Assignment_Text_Handler {
 		);
 
 		return $max + 1;
-	}
-
-	/**
-	 * Count non-draft submissions for a user/assignment pair
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param int $user_id       User ID.
-	 * @param int $assignment_id Assignment ID.
-	 * @return int Number of non-draft submissions.
-	 */
-	private function count_user_submissions( $user_id, $assignment_id ) {
-		global $wpdb;
-
-		$user_id       = absint( $user_id );
-		$assignment_id = absint( $assignment_id );
-		$table         = $wpdb->prefix . 'ppa_submissions';
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$count = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$table} WHERE user_id = %d AND assignment_id = %d AND status != %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$user_id,
-				$assignment_id,
-				PressPrimer_Assignment_Submission::STATUS_DRAFT
-			)
-		);
-
-		return $count;
 	}
 }

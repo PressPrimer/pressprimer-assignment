@@ -120,10 +120,10 @@ class PressPrimer_Assignment_Submission_Handler {
 
 		$user_id = get_current_user_id();
 
-		// File uploads go into draft submissions, so we do NOT gate on
-		// can_user_submit() here. The resubmission check is enforced at
-		// final submit time in handle_submit(). This allows users to
-		// upload files while a previous submission is being reviewed.
+		// File uploads go into draft submissions, so we do NOT run
+		// the submission gate here. It's enforced at final submit time in
+		// handle_submit(). This allows users to upload files while a
+		// previous submission is being reviewed.
 
 		// Check file was uploaded and all required keys are present.
 		if (
@@ -413,7 +413,7 @@ class PressPrimer_Assignment_Submission_Handler {
 
 		// Check if user can submit (skip for admin preview of draft assignments).
 		if ( ! $is_admin_preview ) {
-			$can_submit = $this->can_user_submit( $user_id, $assignment );
+			$can_submit = PressPrimer_Assignment_Submission_Gate::can_submit( $assignment, $user_id );
 
 			if ( is_wp_error( $can_submit ) ) {
 				wp_send_json_error(
@@ -461,80 +461,17 @@ class PressPrimer_Assignment_Submission_Handler {
 
 		$submission->student_notes = $student_notes;
 
-		// Capture the page URL where the student submitted from.
-		$page_url = wp_get_referer();
-		if ( $page_url ) {
-			$submission->set_meta( 'assignment_page_url', esc_url_raw( $page_url ) );
-		}
-
-		// Update submission status.
-		$submission->status       = PressPrimer_Assignment_Submission::STATUS_SUBMITTED;
-		$submission->submitted_at = current_time( 'mysql', true );
-
-		$result = $submission->save();
+		$result = PressPrimer_Assignment_Submission_Gate::finalize_submission( $submission, $assignment, [ 'page_url' => wp_get_referer() ] );
 
 		if ( is_wp_error( $result ) ) {
 			wp_send_json_error(
 				[
-					'code'    => 'save_failed',
-					'message' => __( 'Failed to save submission. Please try again.', 'pressprimer-assignment' ),
+					'code'    => $result->get_error_code(),
+					'message' => $result->get_error_message(),
 				],
 				500
 			);
 		}
-
-		// Update assignment submission count.
-		$assignment->update_submission_count();
-
-		/**
-		 * Fires after a submission is finalized.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param PressPrimer_Assignment_Submission $submission The submission instance.
-		 * @param PressPrimer_Assignment_Assignment $assignment The assignment instance.
-		 */
-		do_action( 'pressprimer_assignment_submission_submitted', $submission, $assignment );
-
-		/**
-		 * Fires after a submission is received and finalized.
-		 *
-		 * Used by addons (e.g. School) to trigger background processing
-		 * such as AI grading suggestions. Distinct from
-		 * pressprimer_assignment_submission_submitted which fires at the
-		 * same point but is intended for the core submission flow.
-		 *
-		 * @since 2.0.0
-		 *
-		 * @param PressPrimer_Assignment_Submission $submission The submission instance.
-		 * @param PressPrimer_Assignment_Assignment $assignment The assignment instance.
-		 */
-		do_action( 'pressprimer_assignment_submission_received', $submission, $assignment );
-
-		/**
-		 * Fire audit log event for submission received.
-		 *
-		 * Enterprise addon listens to this and writes to the audit log.
-		 * When Enterprise is not active, this hook fires harmlessly.
-		 *
-		 * @since 2.0.0
-		 *
-		 * @param string $event_type  Event identifier.
-		 * @param string $object_type Object type affected.
-		 * @param int    $object_id   Object ID.
-		 * @param array  $data        Additional context.
-		 */
-		do_action(
-			'pressprimer_assignment_log_event',
-			'submission.received',
-			'submission',
-			$submission->id,
-			[
-				'assignment_id'     => $submission->assignment_id,
-				'user_id'           => $submission->user_id,
-				'submission_number' => $submission->submission_number,
-			]
-		);
 
 		wp_send_json_success(
 			[
@@ -701,201 +638,6 @@ class PressPrimer_Assignment_Submission_Handler {
 	}
 
 	/**
-	 * Check if a user can submit to an assignment
-	 *
-	 * Verifies the assignment accepts submissions and checks
-	 * resubmission limits if the user has already submitted.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param int                               $user_id    User ID.
-	 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
-	 * @return true|WP_Error True if allowed, WP_Error otherwise.
-	 */
-	private function can_user_submit( $user_id, $assignment ) {
-		$user_id = absint( $user_id );
-
-		// Late policy enforcement (2.2, feature 009): a 'reject' policy
-		// refuses any late submission; a 'penalty' policy with a schedule
-		// cutoff refuses submissions once lateness exceeds the cutoff.
-		// Checked first — it applies equally to first submissions and
-		// resubmissions. The student's draft (files, notes) is untouched
-		// by a refusal; only the finalize step is blocked.
-		$late_check = $this->check_late_refusal( $user_id, $assignment );
-
-		if ( is_wp_error( $late_check ) ) {
-			/** This filter is documented below. */
-			return apply_filters( 'pressprimer_assignment_can_submit', $late_check, $user_id, $assignment );
-		}
-
-		// Count existing non-draft submissions.
-		$submitted_count = $this->count_user_submissions( $user_id, $assignment->id );
-
-		// First submission is always allowed (if assignment accepts submissions).
-		if ( 0 === $submitted_count ) {
-			/**
-			 * Filters whether a user can submit to an assignment.
-			 *
-			 * @since 1.0.0
-			 *
-			 * @param true|WP_Error                      $can_submit True if allowed.
-			 * @param int                                $user_id    User ID.
-			 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
-			 */
-			return apply_filters( 'pressprimer_assignment_can_submit', true, $user_id, $assignment );
-		}
-
-		// This is a resubmission — check if resubmission is allowed.
-		$resubmit_check = $this->check_resubmission_allowed( $user_id, $assignment );
-
-		if ( is_wp_error( $resubmit_check ) ) {
-			/** This filter is documented above. */
-			return apply_filters( 'pressprimer_assignment_can_submit', $resubmit_check, $user_id, $assignment );
-		}
-
-		/** This filter is documented above. */
-		return apply_filters( 'pressprimer_assignment_can_submit', true, $user_id, $assignment );
-	}
-
-	/**
-	 * Check whether the late policy refuses a submission right now
-	 *
-	 * Lateness is measured against the student's effective due date
-	 * (assignment default superseded by addon dates via the
-	 * pressprimer_assignment_due_date_for_user filter — the same single
-	 * path the grading service uses). With no effective due date the
-	 * policy is inert and nothing is ever refused.
-	 *
-	 * - late_policy 'reject': any late submission is refused, with the
-	 *   due date shown.
-	 * - late_policy 'penalty' or 'accept' with a cutoff: submissions are
-	 *   refused once lateness exceeds the cutoff, with the cutoff moment
-	 *   shown. Without a cutoff, late submissions are always accepted
-	 *   (and, under 'penalty', penalized at grading time).
-	 *
-	 * @since 2.2.0
-	 *
-	 * @param int                               $user_id    User ID.
-	 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
-	 * @return true|WP_Error True if allowed, WP_Error when refused.
-	 */
-	private function check_late_refusal( $user_id, $assignment ) {
-		if ( ! in_array( $assignment->late_policy, [ 'reject', 'penalty', 'accept' ], true ) ) {
-			return true;
-		}
-
-		$due_at = $assignment->get_due_date_for_user( $user_id );
-		if ( empty( $due_at ) ) {
-			return true;
-		}
-
-		$due_timestamp = strtotime( $due_at . ' UTC' );
-		if ( false === $due_timestamp ) {
-			return true;
-		}
-
-		$late_seconds = time() - $due_timestamp;
-		if ( $late_seconds <= 0 ) {
-			return true;
-		}
-
-		$datetime_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
-
-		if ( 'reject' === $assignment->late_policy ) {
-			return new WP_Error(
-				'pressprimer_assignment_past_due',
-				sprintf(
-					/* translators: %s: the due date and time */
-					__( 'This assignment stopped accepting submissions on %s.', 'pressprimer-assignment' ),
-					wp_date( $datetime_format, $due_timestamp )
-				)
-			);
-		}
-
-		// Accept and penalty policies: only a configured cutoff refuses
-		// submissions.
-		$schedule = $assignment->get_late_penalty_schedule();
-		if ( null === $schedule || null === $schedule['cutoff_hours'] ) {
-			return true;
-		}
-
-		$cutoff_timestamp = $due_timestamp + (int) round( $schedule['cutoff_hours'] * HOUR_IN_SECONDS );
-
-		if ( time() > $cutoff_timestamp ) {
-			return new WP_Error(
-				'pressprimer_assignment_past_cutoff',
-				sprintf(
-					/* translators: %s: the cutoff date and time */
-					__( 'This assignment stopped accepting submissions on %s.', 'pressprimer-assignment' ),
-					wp_date( $datetime_format, $cutoff_timestamp )
-				)
-			);
-		}
-
-		return true;
-	}
-
-	/**
-	 * Check if resubmission is allowed for a user
-	 *
-	 * Verifies the assignment allows resubmission and the user
-	 * has not exceeded the maximum number of resubmissions.
-	 * Resubmission requires the latest submission to be returned.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param int                               $user_id    User ID.
-	 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
-	 * @return true|WP_Error True if allowed, WP_Error otherwise.
-	 */
-	private function check_resubmission_allowed( $user_id, $assignment ) {
-		$user_id = absint( $user_id );
-
-		// Check if assignment allows resubmission.
-		if ( ! $assignment->allow_resubmission ) {
-			return new WP_Error(
-				'pressprimer_assignment_resubmission_disabled',
-				__( 'Resubmission is not allowed for this assignment.', 'pressprimer-assignment' )
-			);
-		}
-
-		// Get the user's latest submission (by submission_number).
-		$submissions = PressPrimer_Assignment_Submission::find(
-			[
-				'where'    => [
-					'user_id'       => $user_id,
-					'assignment_id' => $assignment->id,
-				],
-				'order_by' => 'submission_number',
-				'order'    => 'DESC',
-				'limit'    => 1,
-			]
-		);
-
-		if ( empty( $submissions ) ) {
-			return true;
-		}
-
-		$latest = $submissions[0];
-
-		// Allow if there's only a draft (no completed submissions yet).
-		if ( PressPrimer_Assignment_Submission::STATUS_DRAFT === $latest->status ) {
-			return true;
-		}
-
-		// Check resubmission count against the limit (0 = unlimited).
-		// Uses submission_number to match the renderer's can_user_resubmit() logic.
-		if ( (int) $assignment->max_resubmissions > 0 && $latest->submission_number >= $assignment->max_resubmissions + 1 ) {
-			return new WP_Error(
-				'pressprimer_assignment_max_resubmissions',
-				__( 'You have reached the maximum number of submissions for this assignment.', 'pressprimer-assignment' )
-			);
-		}
-
-		return true;
-	}
-
-	/**
 	 * Handle AJAX request to delete a previous submission
 	 *
 	 * Allows users to delete their own previous (non-current) submissions.
@@ -1005,34 +747,5 @@ class PressPrimer_Assignment_Submission_Handler {
 		);
 
 		return $max + 1;
-	}
-
-	/**
-	 * Count the user's non-draft submissions for an assignment
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param int $user_id       User ID.
-	 * @param int $assignment_id Assignment ID.
-	 * @return int Number of non-draft submissions.
-	 */
-	private function count_user_submissions( $user_id, $assignment_id ) {
-		global $wpdb;
-
-		$user_id       = absint( $user_id );
-		$assignment_id = absint( $assignment_id );
-		$table         = $wpdb->prefix . 'ppa_submissions';
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$count = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$table} WHERE user_id = %d AND assignment_id = %d AND status != %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$user_id,
-				$assignment_id,
-				PressPrimer_Assignment_Submission::STATUS_DRAFT
-			)
-		);
-
-		return $count;
 	}
 }

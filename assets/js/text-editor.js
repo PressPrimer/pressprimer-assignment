@@ -683,12 +683,15 @@
 				}
 			} );
 
-			// Show error (use PPA.Upload's error display if available).
+			// Show error below the editor (use PPA.Upload's error display if available).
 			if (
 				window.PPA.Upload &&
 				typeof window.PPA.Upload.showError === 'function'
 			) {
-				window.PPA.Upload.showError( message );
+				window.PPA.Upload.showError(
+					message,
+					$( '#ppa-text-submission-form' )
+				);
 			} else {
 				// eslint-disable-next-line no-alert -- Fallback error display.
 				window.alert( message );

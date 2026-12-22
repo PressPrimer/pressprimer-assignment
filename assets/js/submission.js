@@ -854,21 +854,22 @@
 		},
 
 		/**
-		 * Show an inline error message below the upload zone.
+		 * Show an inline error message, below the upload zone by default.
 		 *
 		 * Errors auto-dismiss after 20 seconds. Uses role="alert"
 		 * for screen reader announcement.
 		 *
-		 * @param {string} message The error message to display.
+		 * @param {string} message      The error message to display.
+		 * @param {jQuery} [$container] Where to show it instead. The text editor has no upload zone.
 		 */
-		showError( message ) {
+		showError( message, $container ) {
 			const $error = $( '<div>' )
 				.addClass( 'ppa-upload-error' )
 				.attr( 'role', 'alert' )
 				.text( message )
 				.hide();
 
-			this.$container.append( $error );
+			( $container || this.$container ).append( $error );
 			$error.slideDown( 200 );
 
 			setTimeout( function () {

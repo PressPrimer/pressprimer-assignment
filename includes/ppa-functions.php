@@ -125,3 +125,20 @@ if ( ! function_exists( 'pressprimer_assignment_get_student_label' ) ) {
 		return PressPrimer_Assignment_Access_Service::get_student_label( $submission, $viewer_id ? absint( $viewer_id ) : get_current_user_id() );
 	}
 }
+
+if ( ! function_exists( 'pressprimer_assignment_get_submission_lock' ) ) {
+	/**
+	 * Get the lock on an assignment for a user.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $assignment_id Assignment ID.
+	 * @param int $user_id       User ID. Default the current user.
+	 * @return array|null Null when not locked, otherwise code, title, message, unlock_url and unlock_label.
+	 */
+	function pressprimer_assignment_get_submission_lock( $assignment_id, $user_id = 0 ) {
+		$assignment = PressPrimer_Assignment_Assignment::get( absint( $assignment_id ) );
+
+		return $assignment ? PressPrimer_Assignment_Submission_Gate::get_lock( $assignment, $user_id ? absint( $user_id ) : get_current_user_id() ) : null;
+	}
+}
