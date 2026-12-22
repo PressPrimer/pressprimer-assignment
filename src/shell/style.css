@@ -189,6 +189,11 @@
 	font-weight: 600;
 }
 
+/* Themes recolor links too. */
+.ppa-shell .ppa-shell-app a.ppa-shell-nav-item:is(:link, :visited, :hover, :focus) {
+	color: var(--ppa-text);
+}
+
 .ppa-shell-nav-label {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -326,7 +331,7 @@
 }
 
 /* Some themes underline and recolor content links with !important. */
-.ppa-shell-app a.ppa-button {
+.ppa-shell-app a:is(.ppa-button, .ppa-shell-nav-item) {
 	text-decoration: none !important;
 }
 
@@ -337,6 +342,11 @@
 .ppa-shell-app :is(a, button, input, select, textarea, [tabindex]):focus-visible {
 	outline: 2px solid var(--ppa-primary);
 	outline-offset: 2px;
+}
+
+/* It takes the focus on a screen change, but it isn't a control. */
+.ppa-shell-app .ppa-shell-screen-title:focus {
+	outline: none;
 }
 
 /* States ----------------------------------------------------------------- */
@@ -563,6 +573,11 @@
 	.ppa-shell-main {
 		padding: var(--ppa-space-md);
 	}
+}
+
+/* The arrow points out of the dashboard, the way people read. */
+.ppa-shell-icon-leave:dir(rtl) {
+	transform: scaleX(-1);
 }
 
 /* The same for browsers without container queries. */

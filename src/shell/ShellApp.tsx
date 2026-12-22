@@ -13,7 +13,7 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { announce, Announcer } from './announcer';
 import Icon from './components/Icon';
 import ScreenHost from './components/ScreenHost';
@@ -80,12 +80,40 @@ function Dashboard( {
 	const [ collapsed, toggleCollapsed ] = useStoredFlag( 'nav_collapsed' );
 	const [ menuOpen, setMenuOpen ] = useState( false );
 	const menuButton = useRef< HTMLButtonElement >( null );
+	const heading = useRef< HTMLHeadingElement >( null );
 	const { screens, groups, branding } = boot;
 
 	const [ first, ...subPath ] = raw.split( '/' ).filter( Boolean );
 	const entry = first
 		? screens.find( ( { id } ) => id === first )
 		: screens.find( ( { id } ) => id === 'home' ) ?? screens[ 0 ];
+
+	const screenId = entry?.id ?? first;
+	const title = entry?.label ?? __( 'Dashboard', 'pressprimer-assignment' );
+	const siteName = branding.productName || branding.siteName;
+	const lastScreenId = useRef( screenId );
+
+	useEffect( () => {
+		document.title = siteName
+			? sprintf(
+					/* translators: 1: dashboard screen, 2: site or product name. For the browser tab. */
+					__( '%1$s – %2$s', 'pressprimer-assignment' ),
+					title,
+					siteName
+			  )
+			: title;
+	}, [ title, siteName ] );
+
+	// Take keyboard and screen reader users to the new screen, but leave the
+	// focus alone when the page has only just loaded.
+	useEffect( () => {
+		if ( lastScreenId.current !== screenId ) {
+			lastScreenId.current = screenId;
+			setMenuOpen( false );
+			heading.current?.focus();
+			announce( title );
+		}
+	}, [ screenId, title ] );
 
 	useEffect( () => {
 		if ( ! menuOpen ) {
@@ -106,8 +134,10 @@ function Dashboard( {
 	const onNavigate: Navigate = ( route ) => {
 		const moved = navigate( route );
 
-		if ( moved ) {
+		// The open screen's own menu item: closing the menu would lose the focus.
+		if ( moved && route === screenId ) {
 			setMenuOpen( false );
+			heading.current?.focus();
 		}
 
 		return moved;
@@ -130,6 +160,7 @@ function Dashboard( {
 				<Sidebar
 					screens={ screens }
 					groups={ groups }
+					externalLinks={ boot.externalLinks }
 					branding={ branding }
 					activeId={ entry?.id }
 					open={ menuOpen }
@@ -139,11 +170,13 @@ function Dashboard( {
 				/>
 				<div className="ppa-shell-main">
 					<div className="ppa-shell-header">
-						{ entry && (
-							<h1 className="ppa-shell-screen-title">
-								{ entry.label }
-							</h1>
-						) }
+						<h1
+							ref={ heading }
+							className="ppa-shell-screen-title"
+							tabIndex={ -1 }
+						>
+							{ title }
+						</h1>
 						{ boot.width !== 'full' && (
 							<button
 								type="button"
@@ -165,7 +198,7 @@ function Dashboard( {
 						screenProps={ {
 							user,
 							route: {
-								screenId: entry?.id ?? first,
+								screenId,
 								subPath,
 								raw,
 							},

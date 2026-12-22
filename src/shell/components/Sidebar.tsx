@@ -16,6 +16,7 @@ import Icon from './Icon';
 interface SidebarProps {
 	screens: BootData[ 'screens' ];
 	groups: BootData[ 'groups' ];
+	externalLinks: BootData[ 'externalLinks' ];
 	branding: BootData[ 'branding' ];
 	activeId?: string;
 	open: boolean;
@@ -27,6 +28,7 @@ interface SidebarProps {
 export default function Sidebar( {
 	screens,
 	groups,
+	externalLinks,
 	branding,
 	activeId,
 	open,
@@ -107,6 +109,26 @@ export default function Sidebar( {
 					</div>
 				);
 			} ) }
+			{ externalLinks.length > 0 && (
+				<div className="ppa-shell-nav-group">
+					<ul className="ppa-shell-nav-list">
+						{ externalLinks.map( ( { id, label, url } ) => (
+							<li key={ id }>
+								<a
+									className="ppa-shell-nav-item"
+									href={ url }
+									title={ collapsed ? label : undefined }
+								>
+									<Icon name="leave" />
+									<span className="ppa-shell-nav-label">
+										{ label }
+									</span>
+								</a>
+							</li>
+						) ) }
+					</ul>
+				</div>
+			) }
 			<div className="ppa-shell-nav-footer">
 				<button
 					type="button"

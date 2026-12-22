@@ -329,19 +329,20 @@ class PressPrimer_Assignment_Shell {
 		}
 
 		return [
-			'user'        => $user->exists() ? [
+			'user'          => $user->exists() ? [
 				'id'   => $user->ID,
 				'name' => $user->display_name,
 			] : null,
-			'screens'     => $screens,
-			'groups'      => self::get_groups(),
-			'homeUrl'     => esc_url_raw( home_url( '/' ) ),
-			'loginUrl'    => esc_url_raw( $login_url ),
-			'registerUrl' => esc_url_raw( $register_url ),
-			'branding'    => self::get_branding(),
-			'width'       => null === self::$rendered_width ? self::get_width_setting() : self::$rendered_width,
-			'restNonce'   => wp_create_nonce( 'wp_rest' ),
-			'serverView'  => self::$server_view,
+			'screens'       => $screens,
+			'groups'        => self::get_groups(),
+			'externalLinks' => self::get_external_links(),
+			'homeUrl'       => esc_url_raw( home_url( '/' ) ),
+			'loginUrl'      => esc_url_raw( $login_url ),
+			'registerUrl'   => esc_url_raw( $register_url ),
+			'branding'      => self::get_branding(),
+			'width'         => null === self::$rendered_width ? self::get_width_setting() : self::$rendered_width,
+			'restNonce'     => wp_create_nonce( 'wp_rest' ),
+			'serverView'    => self::$server_view,
 		];
 	}
 
@@ -459,6 +460,55 @@ class PressPrimer_Assignment_Shell {
 		}
 
 		return $groups;
+	}
+
+	/**
+	 * Get the links to other pages at the end of the navigation
+	 *
+	 * Free adds Quiz's dashboard when Quiz has one.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array[] Links, each [ id, label, url ].
+	 */
+	private static function get_external_links() {
+		$quiz_url = function_exists( 'pressprimer_quiz_get_dashboard_url' ) ? pressprimer_quiz_get_dashboard_url() : '';
+		$links    = [];
+
+		if ( $quiz_url ) {
+			$links['quiz'] = [
+				'label' => __( 'Quiz dashboard', 'pressprimer-assignment' ),
+				'url'   => $quiz_url,
+			];
+		}
+
+		/**
+		 * Filters the links to other pages in the dashboard's navigation.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param array $links id => [ label, url ].
+		 */
+		$filtered = apply_filters( 'pressprimer_assignment_shell_external_links', $links );
+		$valid    = [];
+
+		foreach ( is_array( $filtered ) ? $filtered : [] as $id => $link ) {
+			$label = is_array( $link ) && isset( $link['label'] ) && is_string( $link['label'] ) ? $link['label'] : '';
+			$url   = is_array( $link ) && isset( $link['url'] ) && is_string( $link['url'] ) ? esc_url_raw( $link['url'] ) : '';
+
+			if ( '' === $label || '' === $url ) {
+				self::debug_log( "link '{$id}' dropped: it needs a label and a URL" );
+				continue;
+			}
+
+			$valid[] = [
+				'id'    => (string) $id,
+				'label' => $label,
+				'url'   => $url,
+			];
+		}
+
+		return $valid;
 	}
 
 	/**

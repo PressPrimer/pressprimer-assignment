@@ -126,6 +126,8 @@ export interface BootData {
 	user: ShellUser | null;
 	screens: ScreenEntry[];
 	groups: Record< string, { label: string; order: number } >;
+	/** Links to other pages, such as Quiz's dashboard. */
+	externalLinks: { id: string; label: string; url: string }[];
 	homeUrl: string;
 	loginUrl: string;
 	/** Empty when registration is closed. */
