@@ -25,6 +25,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - GET    /ppa/v1/assignments/{id}     Get single assignment
  * - PUT    /ppa/v1/assignments/{id}     Update assignment
  * - DELETE /ppa/v1/assignments/{id}     Delete assignment
+ * - GET    /ppa/v1/editor-data/assignment/{id}  Data the editor starts with (0 for new)
  *
  * @since 1.0.0
  */
@@ -107,6 +108,48 @@ class PressPrimer_Assignment_REST_Assignments {
 				'callback'            => [ $this, 'duplicate_item' ],
 				'permission_callback' => [ $this, 'check_duplicate_permission' ],
 			]
+		);
+
+		// What the editor starts with; ID 0 for a new assignment.
+		register_rest_route(
+			self::API_NAMESPACE,
+			'/editor-data/assignment/(?P<id>\d+)',
+			[
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'get_editor_data' ],
+				'permission_callback' => [ $this, 'check_permission' ],
+				'args'                => [
+					'surface'  => [
+						'description' => __( 'Where the editor runs: dashboard or admin.', 'pressprimer-assignment' ),
+						'type'        => 'string',
+						'enum'        => PressPrimer_Assignment_Editor_Data_Service::SURFACES,
+						'default'     => 'dashboard',
+					],
+					'template' => [
+						'description' => __( 'Sample assignment to start a new one from.', 'pressprimer-assignment' ),
+						'type'        => 'string',
+						'default'     => '',
+					],
+				],
+			]
+		);
+	}
+
+	/**
+	 * Get the data the editor starts with
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param WP_REST_Request $request Full data about the request.
+	 * @return WP_REST_Response|WP_Error Editor data, or a 404 or 403 error.
+	 */
+	public function get_editor_data( $request ) {
+		return rest_ensure_response(
+			PressPrimer_Assignment_Editor_Data_Service::assignment(
+				absint( $request->get_param( 'id' ) ),
+				$request->get_param( 'surface' ),
+				[ 'template' => sanitize_key( $request->get_param( 'template' ) ) ]
+			)
 		);
 	}
 

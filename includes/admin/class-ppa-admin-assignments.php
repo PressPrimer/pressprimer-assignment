@@ -365,19 +365,18 @@ class PressPrimer_Assignment_Admin_Assignments {
 	private function render_edit() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only assignment ID for editor display.
 		$assignment_id = isset( $_GET['assignment'] ) ? absint( wp_unslash( $_GET['assignment'] ) ) : 0;
-		$assignment    = null;
+		$editor_data   = PressPrimer_Assignment_Editor_Data_Service::assignment(
+			$assignment_id,
+			'admin',
+			[ 'template' => $this->get_requested_template() ]
+		);
 
-		// Load assignment if editing.
-		if ( $assignment_id ) {
-			$assignment = PressPrimer_Assignment_Assignment::get( $assignment_id );
-
-			if ( ! $assignment ) {
-				wp_die( esc_html__( 'Assignment not found.', 'pressprimer-assignment' ) );
-			}
+		if ( is_wp_error( $editor_data ) ) {
+			wp_die( esc_html( $editor_data->get_error_message() ) );
 		}
 
 		// Enqueue React editor.
-		$this->enqueue_react_editor( $assignment_id );
+		$this->enqueue_react_editor( $editor_data );
 
 		?>
 		<!-- React Editor Root -->
@@ -390,9 +389,9 @@ class PressPrimer_Assignment_Admin_Assignments {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $assignment_id Assignment ID (0 for new).
+	 * @param array $editor_data Data the editor starts with.
 	 */
-	private function enqueue_react_editor( int $assignment_id ) {
+	private function enqueue_react_editor( array $editor_data ) {
 		// Enqueue Ant Design CSS.
 		$antd_css = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'assets/css/vendor/antd-reset.css';
 		if ( file_exists( $antd_css ) ) {
@@ -407,11 +406,11 @@ class PressPrimer_Assignment_Admin_Assignments {
 		// Enqueue WordPress TinyMCE editor scripts (used by RichTextEditor wrapper).
 		wp_enqueue_editor();
 
-		// Enqueue the built React bundle.
+		// Enqueue the built React bundle, after ppa-admin's data, which it reads.
 		$asset_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/assignment-editor.asset.php';
 		if ( file_exists( $asset_file ) ) {
 			$asset                 = require $asset_file;
-			$asset['dependencies'] = array_unique( array_merge( $asset['dependencies'], [ 'wp-editor' ] ) );
+			$asset['dependencies'] = array_unique( array_merge( $asset['dependencies'], [ 'wp-editor', 'ppa-admin' ] ) );
 
 			wp_enqueue_script(
 				'ppa-assignment-editor',
@@ -449,223 +448,51 @@ class PressPrimer_Assignment_Admin_Assignments {
 			wp_enqueue_script(
 				'ppa-assignment-editor',
 				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/assignment-editor.js',
-				[ 'wp-element', 'wp-i18n', 'wp-api-fetch', 'wp-editor' ],
+				[ 'wp-element', 'wp-i18n', 'wp-api-fetch', 'wp-editor', 'ppa-admin' ],
 				PRESSPRIMER_ASSIGNMENT_VERSION,
 				true
 			);
 		}
 
-		// Prepare assignment data for JavaScript.
-		$assignment_data = [];
-		$plugin_settings = get_option( 'pressprimer_assignment_settings', [] );
-
-		if ( 0 === $assignment_id ) {
-			// New assignment: populate defaults from plugin settings.
-			$default_file_size_mb = isset( $plugin_settings['default_max_file_size'] )
-				? absint( $plugin_settings['default_max_file_size'] )
-				: 5;
-
-			$assignment_data['defaults'] = [
-				'passing_score' => isset( $plugin_settings['default_passing_score'] )
-					? absint( $plugin_settings['default_passing_score'] )
-					: 60,
-				'max_file_size' => $default_file_size_mb * 1048576,
-				'max_files'     => isset( $plugin_settings['default_max_files'] )
-					? absint( $plugin_settings['default_max_files'] )
-					: 5,
-			];
-
-			// Guided tour (2.2): a template pick arrives as a nonce'd URL
-			// param and prefills the real editor form. No draft row exists
-			// until the user saves.
-			$template = $this->get_requested_template();
-			if ( $template ) {
-				$assignment_data['template'] = $template;
+		// wp_localize_script() decodes HTML entities, which would turn text
+		// such as &lt;b&gt; in the instructions into markup. Encoding first
+		// cancels that out.
+		foreach ( $editor_data as $key => $value ) {
+			if ( is_string( $value ) ) {
+				$editor_data[ $key ] = htmlspecialchars( $value, ENT_QUOTES, 'UTF-8' );
 			}
 		}
 
-		if ( $assignment_id > 0 ) {
-			$assignment = PressPrimer_Assignment_Assignment::get( $assignment_id );
-
-			if ( $assignment ) {
-				// Get assigned category IDs.
-				$category_ids = [];
-				if ( class_exists( 'PressPrimer_Assignment_Category' ) ) {
-					$assigned_cats = $assignment->get_categories();
-					foreach ( $assigned_cats as $cat ) {
-						$category_ids[] = (int) $cat->id;
-					}
-				}
-
-				$assignment_data = [
-					'id'                    => (int) $assignment->id,
-					'title'                 => $assignment->title,
-					'description'           => $assignment->description,
-					'instructions'          => $assignment->instructions,
-					'grading_guidelines'    => $assignment->grading_guidelines,
-					'max_points'            => (float) $assignment->max_points,
-					'passing_score'         => (float) $assignment->passing_score,
-					'allow_resubmission'    => (int) $assignment->allow_resubmission,
-					'max_resubmissions'     => (int) $assignment->max_resubmissions,
-					// Decoded to an array — the raw property is a JSON string,
-					// which Ant's Checkbox.Group renders convincingly (string
-					// contains the extension) but wipes on first toggle. Null
-					// stays null so the editor applies its legacy default.
-					'allowed_file_types'    => ( null !== $assignment->allowed_file_types && '' !== $assignment->allowed_file_types )
-						? $assignment->get_allowed_file_types()
-						: null,
-					'max_file_size'         => (int) $assignment->max_file_size,
-					'max_files'             => (int) $assignment->max_files,
-					'notification_email'    => $assignment->notification_email ?? '',
-					'submission_type'       => $assignment->submission_type,
-					'status'                => $assignment->status,
-					'theme'                 => $assignment->theme ? $assignment->theme : 'default',
-					'ai_auto_grade'         => (int) $assignment->ai_auto_grade,
-					'categories'            => $category_ids,
-					// Due date in site-local time for the editor's picker;
-					// the REST layer converts back to UTC on save.
-					'due_at'                => $assignment->due_at ? get_date_from_gmt( $assignment->due_at ) : null,
-					'late_policy'           => $assignment->late_policy,
-					'late_penalty_schedule' => $assignment->get_late_penalty_schedule(),
-				];
-			}
-		}
-
-		// Get all available categories and tags for the picker.
-		$available_categories = [];
-		$available_tags       = [];
-		if ( class_exists( 'PressPrimer_Assignment_Category' ) ) {
-			// Only categories and tags the user may use, plus any already
-			// linked to this assignment (so their names show; saving keeps
-			// links to ones the user can't use).
-			$user_id    = get_current_user_id();
-			$linked_ids = [];
-			if ( $assignment_id ) {
-				$linked_assignment = PressPrimer_Assignment_Assignment::get( $assignment_id );
-				if ( $linked_assignment ) {
-					$linked_ids = array_map( 'intval', wp_list_pluck( $linked_assignment->get_categories(), 'id' ) );
-				}
-			}
-			$show_category = static function ( $cat ) use ( $user_id, $linked_ids ) {
-				return in_array( (int) $cat->id, $linked_ids, true )
-					|| PressPrimer_Assignment_Access_Service::can_use_category( $cat, $user_id );
-			};
-
-			$all_categories = array_filter( PressPrimer_Assignment_Category::get_categories(), $show_category );
-			foreach ( $all_categories as $cat ) {
-				$available_categories[] = [
-					'id'        => (int) $cat->id,
-					'name'      => $cat->name,
-					'slug'      => $cat->slug,
-					'parent_id' => $cat->parent_id ? (int) $cat->parent_id : null,
-				];
-			}
-
-			$all_tags = array_filter( PressPrimer_Assignment_Category::get_tags(), $show_category );
-			foreach ( $all_tags as $tag ) {
-				$available_tags[] = [
-					'id'   => (int) $tag->id,
-					'name' => $tag->name,
-					'slug' => $tag->slug,
-				];
-			}
-		}
-
-		$assignment_data['availableCategories'] = $available_categories;
-		$assignment_data['availableTags']       = $available_tags;
-
-		/**
-		 * Filters assignment editor data before passing to React.
-		 *
-		 * Allows addons to inject additional data into the assignment editor.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param array $assignment_data Assignment data array.
-		 * @param int   $assignment_id   Assignment ID (0 for new assignment).
-		 */
-		$assignment_data = apply_filters( 'pressprimer_assignment_editor_data', $assignment_data, $assignment_id );
-
-		// Localize script with assignment data.
 		wp_localize_script(
 			'ppa-assignment-editor',
 			'pressprimerAssignmentEditorData',
-			$assignment_data
-		);
-
-		// Also pass admin URL and nonce.
-		wp_localize_script(
-			'ppa-assignment-editor',
-			'pressprimerAssignmentAdmin',
-			[
-				'adminUrl'       => admin_url(),
-				'nonce'          => wp_create_nonce( 'wp_rest' ),
-				'listUrl'        => admin_url( 'admin.php?page=pressprimer-assignment-assignments' ),
-				// Site clock context for the Scheduling tab: users pick due
-				// dates in the SITE time zone, not their local one. The
-				// format is the PHP twin of the admin React standard
-				// (ADMIN_DATETIME_FORMAT, "Jul 15, 2026 12:00 AM").
-				'timezoneString' => wp_timezone_string(),
-				'siteNow'        => wp_date( 'M j, Y g:i A' ),
-				'addons'         => [
-					'educator'   => PressPrimer_Assignment_Addon_Manager::is_educator_active(),
-					'school'     => PressPrimer_Assignment_Addon_Manager::is_school_active(),
-					'enterprise' => PressPrimer_Assignment_Addon_Manager::is_enterprise_active(),
-				],
-				// Premium touchpoints eligible for this user (empty for
-				// non-admins) — resolved server-side by the registry.
-				'touchpoints'    => class_exists( 'PressPrimer_Assignment_Touchpoints' )
-					? PressPrimer_Assignment_Touchpoints::get_eligible_for_surface( 'editor' )
-					: [],
-			]
+			$editor_data
 		);
 	}
 
 	/**
-	 * Get the sample template requested via the guided-tour URL param
+	 * Get the template requested via the guided-tour URL param
 	 *
 	 * Reads the nonce'd ppa-template parameter the tour appends to the
-	 * new-assignment URL. Any failure (missing/expired nonce, unknown
-	 * key) silently returns null so the editor simply opens blank.
+	 * new-assignment URL. With a missing or expired nonce the editor simply
+	 * opens blank.
 	 *
 	 * @since 2.2.0
 	 *
-	 * @return array|null Sanitized template pack, or null.
+	 * @return string Template key, or '' for none.
 	 */
 	private function get_requested_template() {
 		if ( ! isset( $_GET['ppa-template'] ) ) {
-			return null;
+			return '';
 		}
 
 		$nonce = isset( $_GET['_wpnonce'] ) ? sanitize_key( wp_unslash( $_GET['_wpnonce'] ) ) : '';
 
 		if ( ! wp_verify_nonce( $nonce, 'pressprimer_assignment_setup_template' ) ) {
-			return null;
+			return '';
 		}
 
-		if ( ! class_exists( 'PressPrimer_Assignment_Onboarding' ) ) {
-			return null;
-		}
-
-		$key = sanitize_key( wp_unslash( $_GET['ppa-template'] ) );
-
-		// The tour's "start blank" pick carries no prefill content, but
-		// the tour context still defaults Status to Published so the
-		// publish stop is a single Save click.
-		if ( 'blank' === $key ) {
-			return [
-				'key'    => 'blank',
-				'status' => 'published',
-			];
-		}
-
-		$template = PressPrimer_Assignment_Onboarding::get_sample_assignment( $key );
-
-		if ( $template ) {
-			$template['status'] = 'published';
-		}
-
-		return $template;
+		return sanitize_key( wp_unslash( $_GET['ppa-template'] ) );
 	}
 
 	/**

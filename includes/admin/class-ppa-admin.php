@@ -407,16 +407,18 @@ class PressPrimer_Assignment_Admin {
 		wp_localize_script(
 			'ppa-admin',
 			'pressprimerAssignmentAdmin',
-			[
-				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
-				'nonce'   => wp_create_nonce( 'pressprimer_assignment_admin_nonce' ),
-				'debug'   => defined( 'WP_DEBUG' ) && WP_DEBUG,
-				'addons'  => [
+			PressPrimer_Assignment_Editor_Data_Service::get_site_clock() + [
+				'adminUrl' => admin_url(),
+				'listUrl'  => PressPrimer_Assignment_Editor_Data_Service::get_list_url(),
+				'ajaxUrl'  => admin_url( 'admin-ajax.php' ),
+				'nonce'    => wp_create_nonce( 'pressprimer_assignment_admin_nonce' ),
+				'debug'    => defined( 'WP_DEBUG' ) && WP_DEBUG,
+				'addons'   => [
 					'educator'   => PressPrimer_Assignment_Addon_Manager::is_educator_active(),
 					'school'     => PressPrimer_Assignment_Addon_Manager::is_school_active(),
 					'enterprise' => PressPrimer_Assignment_Addon_Manager::is_enterprise_active(),
 				],
-				'strings' => [
+				'strings'  => [
 					'confirmDelete'      => __( 'Are you sure you want to delete this item?', 'pressprimer-assignment' ),
 					'confirmDeleteTitle' => __( 'Delete Item', 'pressprimer-assignment' ),
 					'error'              => __( 'An error occurred. Please try again.', 'pressprimer-assignment' ),

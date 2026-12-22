@@ -16,7 +16,8 @@ import LatePolicyCard from './LatePolicyCard';
 
 // Premium touchpoints for this surface, resolved server-side by the
 // touchpoint registry (empty for non-admins or when the addons are active).
-const editorTouchpoints = window.pressprimerAssignmentAdmin?.touchpoints || {};
+const editorTouchpoints =
+	window.pressprimerAssignmentEditorData?.touchpoints || {};
 
 /**
  * Scheduling Panel
