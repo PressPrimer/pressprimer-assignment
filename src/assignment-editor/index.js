@@ -5,9 +5,10 @@
  * @since 1.0.0
  */
 
-import { render } from '@wordpress/element';
+import { createRoot } from '@wordpress/element';
 import { message } from 'antd';
 import AssignmentEditor from './components/AssignmentEditor';
+import { createAdminNav } from './adminNav';
 import './style.css';
 
 // Configure Ant Design message component.
@@ -23,9 +24,17 @@ document.addEventListener( 'DOMContentLoaded', () => {
 
 	if ( root ) {
 		// Get assignment data from localized script.
-		const assignmentData = window.pressprimerAssignmentEditorData || {};
+		const data = window.pressprimerAssignmentEditorData;
 
-		// Render the editor.
-		render( <AssignmentEditor assignmentData={ assignmentData } />, root );
+		// A copy, because add-on panels need the original's ID to change
+		// after the first save.
+		createRoot( root ).render(
+			<AssignmentEditor
+				key={ `assignment-${ data.id || 'new' }` }
+				data={ { ...data } }
+				surface="admin"
+				nav={ createAdminNav( data.site.adminUrl ) }
+			/>
+		);
 	}
 } );

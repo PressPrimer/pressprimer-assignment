@@ -5,7 +5,7 @@
  * @since 1.0.0
  */
 
-import { useState, useEffect } from '@wordpress/element';
+import { useState, useEffect, useMemo } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import dayjs from 'dayjs';
@@ -13,6 +13,7 @@ import {
 	Form,
 	Button,
 	message,
+	Modal,
 	Spin,
 	Space,
 	Typography,
@@ -27,6 +28,13 @@ import {
 	QuestionCircleOutlined,
 } from '@ant-design/icons';
 
+import { EditorProvider } from '../EditorContext';
+import { useDirtyTracker } from '../dirty';
+import {
+	getLegacyAfterSave,
+	getLegacyRubricEditor,
+	setLegacyAssignmentId,
+} from '../legacyAddons';
 import SettingsPanel from './SettingsPanel';
 import SchedulingPanel from './SchedulingPanel';
 import FileSettingsPanel from './FileSettingsPanel';
@@ -34,12 +42,6 @@ import CategoriesPanel from './CategoriesPanel';
 
 const { Title, Paragraph } = Typography;
 
-/**
- * Main Assignment Editor Component
- *
- * @param {Object} props                Component props.
- * @param {Object} props.assignmentData Initial assignment data from wp_localize_script.
- */
 /**
  * Convert stored hours into whole days for the editor fields.
  *
@@ -84,7 +86,23 @@ const normalizeFileTypes = ( value ) => {
 	return null;
 };
 
-const AssignmentEditor = ( { assignmentData = {} } ) => {
+/**
+ * Main Assignment Editor Component
+ *
+ * @param {Object}   props                 Component props.
+ * @param {Object}   props.data            What to start with, from the editor data service.
+ * @param {string}   props.surface         Where the editor runs: 'admin' or 'dashboard'.
+ * @param {Object}   props.nav             Navigation adapter (see adminNav.js).
+ * @param {Function} [props.onDirtyChange] Called with true or false when unsaved changes appear or go.
+ */
+const AssignmentEditor = ( {
+	data: assignmentData,
+	surface,
+	nav,
+	onDirtyChange,
+} ) => {
+	const dirty = useDirtyTracker( onDirtyChange );
+	const [ modal, modalHolder ] = Modal.useModal();
 	const [ form ] = Form.useForm();
 	const [ saving, setSaving ] = useState( false );
 	const [ duplicating, setDuplicating ] = useState( false );
@@ -99,6 +117,17 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 	const defaults = assignmentData.defaults || {};
 
 	const isNew = ! currentId;
+
+	const editorContext = useMemo(
+		() => ( {
+			data: assignmentData,
+			site: assignmentData.site,
+			surface,
+			nav,
+			markDirty: dirty.markDirty,
+		} ),
+		[ assignmentData, surface, nav, dirty ]
+	);
 
 	// Initialize form with assignment data.
 	useEffect( () => {
@@ -316,19 +345,15 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 			// subsequent saves use PUT (update) instead of POST (create),
 			// even if the rubric save below fails.
 			if ( ! assignmentId && response.id ) {
+				setLegacyAssignmentId( surface, response.id );
 				setCurrentId( response.id );
-				window.history.replaceState(
-					{},
-					'',
-					`${ window.pressprimerAssignmentAdmin.adminUrl }admin.php?page=pressprimer-assignment-assignments&action=edit&assignment=${ response.id }`
-				);
+				nav.edit( 'assignment', response.id, { replace: true } );
 			}
 
-			// Save or delete rubric via Educator endpoints (if addon is active).
-			if (
-				savedId &&
-				window.pressprimerAssignmentAdmin?.addons?.educator
-			) {
+			// Save or delete rubric via Educator endpoints. Only when its rubric
+			// editor was on the page: otherwise the box wasn't shown, and an
+			// unchecked value doesn't mean the author wants the rubric deleted.
+			if ( savedId && getLegacyRubricEditor( surface ) ) {
 				if ( rubricEnabledValue && rubricData ) {
 					await apiFetch( {
 						path: `/ppae/v1/assignments/${ savedId }/rubric`,
@@ -352,14 +377,13 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 			// using the saved assignment ID. A callback throwing only
 			// surfaces an inline error — the main assignment save has
 			// already succeeded by this point.
-			if ( savedId && Array.isArray( window.PPAEditorAfterSave ) ) {
-				for ( const callback of window.PPAEditorAfterSave ) {
-					if ( 'function' !== typeof callback ) {
-						continue;
-					}
+			let addonsSaved = true;
+			if ( savedId ) {
+				for ( const callback of getLegacyAfterSave( surface ) ) {
 					try {
 						await callback( { id: savedId, values } );
 					} catch ( addonError ) {
+						addonsSaved = false;
 						message.error(
 							addonError?.message ||
 								__(
@@ -369,6 +393,10 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 						);
 					}
 				}
+			}
+
+			if ( addonsSaved ) {
+				dirty.markClean();
 			}
 
 			message.success(
@@ -444,6 +472,25 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 			return;
 		}
 
+		// The copy is made from what's saved, and the page is left for it.
+		if (
+			dirty.isDirty() &&
+			! ( await modal.confirm( {
+				title: __(
+					'Duplicate without your unsaved changes?',
+					'pressprimer-assignment'
+				),
+				content: __(
+					'The copy won’t include them, and they will be lost here too. To keep them, save first.',
+					'pressprimer-assignment'
+				),
+				okText: __( 'Duplicate', 'pressprimer-assignment' ),
+				cancelText: __( 'Keep editing', 'pressprimer-assignment' ),
+			} ) )
+		) {
+			return;
+		}
+
 		try {
 			setDuplicating( true );
 
@@ -452,8 +499,9 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 				method: 'POST',
 			} );
 
-			if ( response && response.edit_url ) {
-				window.location.href = response.edit_url;
+			if ( response?.id ) {
+				dirty.markClean();
+				nav.edit( 'assignment', response.id );
 				return;
 			}
 
@@ -479,18 +527,25 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 	/**
 	 * Handle cancel.
 	 */
-	const handleCancel = () => {
+	const handleCancel = async () => {
 		if (
-			// eslint-disable-next-line no-alert -- Standard WordPress confirm pattern per Quiz plugin.
-			window.confirm(
-				__(
-					'Are you sure you want to cancel? Any unsaved changes will be lost.',
+			dirty.isDirty() &&
+			! ( await modal.confirm( {
+				title: __( 'Leave without saving?', 'pressprimer-assignment' ),
+				content: __(
+					'Your unsaved changes will be lost.',
 					'pressprimer-assignment'
-				)
-			)
+				),
+				okText: __( 'Leave', 'pressprimer-assignment' ),
+				okButtonProps: { danger: true },
+				cancelText: __( 'Keep editing', 'pressprimer-assignment' ),
+			} ) )
 		) {
-			window.location.href = window.pressprimerAssignmentAdmin.listUrl;
+			return;
 		}
+
+		dirty.markClean();
+		nav.list( 'assignment' );
 	};
 
 	const tabItems = [
@@ -532,7 +587,10 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 			children: (
 				<CategoriesPanel
 					categories={ selectedCategories }
-					onCategoriesChange={ setSelectedCategories }
+					onCategoriesChange={ ( ids ) => {
+						setSelectedCategories( ids );
+						dirty.markDirty();
+					} }
 					availableCategories={
 						assignmentData.availableCategories || []
 					}
@@ -543,213 +601,220 @@ const AssignmentEditor = ( { assignmentData = {} } ) => {
 	];
 
 	return (
-		<div className="ppa-assignment-editor-container">
-			<Spin
-				spinning={ saving }
-				tip={ __( 'Saving assignment…', 'pressprimer-assignment' ) }
-			>
-				<Form
-					form={ form }
-					layout="vertical"
-					onFinish={ handleSubmit }
-					onFinishFailed={ handleFinishFailed }
-					initialValues={ {
-						title: '',
-						description: '',
-						instructions: '',
-						grading_guidelines: '',
-						// New assignments default to Published: needing to
-						// remember the status switch was a stumbling block.
-						// Nothing exists until the user saves, and Draft
-						// stays one click away.
-						status: 'published',
-						theme: 'default',
-						submission_type: 'file',
-						max_points: 100,
-						passing_score: Number.isFinite(
-							parseFloat( defaults.passing_score )
-						)
-							? parseFloat( defaults.passing_score )
-							: 60,
-						allow_resubmission: false,
-						max_resubmissions: 1,
-						notification_email: '',
-						max_file_size: defaults.max_file_size || 5242880,
-						max_files: defaults.max_files || 5,
-						allowed_file_types: [
-							'pdf',
-							'docx',
-							'pptx',
-							'txt',
-							'rtf',
-							'odt',
-							'jpg',
-							'jpeg',
-							'png',
-							'gif',
-						],
-						rubric_enabled: false,
-						ai_auto_grade: false,
-						due_at: null,
-						late_policy: 'accept',
-						late_penalty_days: 7,
-						late_penalty_percent: 10,
-						late_penalty_basis: 'max_points',
-						late_cutoff_enabled: false,
-						late_cutoff_days: 7,
-					} }
+		<EditorProvider value={ editorContext }>
+			<div className="ppa-assignment-editor-container">
+				{ modalHolder }
+				<Spin
+					spinning={ saving }
+					tip={ __( 'Saving assignment…', 'pressprimer-assignment' ) }
 				>
-					{ /* Header */ }
-					<div className="ppa-editor-header">
-						<Space direction="vertical" style={ { width: '100%' } }>
-							<div
-								style={ {
-									display: 'flex',
-									justifyContent: 'space-between',
-									alignItems: 'center',
-								} }
-							>
-								<Title level={ 2 } style={ { margin: 0 } }>
-									{ isNew
-										? __(
-												'Create New Assignment',
-												'pressprimer-assignment'
-										  )
-										: __(
-												'Edit Assignment',
-												'pressprimer-assignment'
-										  ) }
-								</Title>
-								<Space className="ppa-editor-header-actions">
-									<Button
-										icon={ <CloseOutlined /> }
-										onClick={ handleCancel }
-									>
-										{ __(
-											'Cancel',
-											'pressprimer-assignment'
-										) }
-									</Button>
-									<Button
-										icon={ <CopyOutlined /> }
-										onClick={ handleDuplicate }
-										disabled={ isNew || saving }
-										loading={ duplicating }
-									>
-										{ __(
-											'Duplicate',
-											'pressprimer-assignment'
-										) }
-									</Button>
-									<Button
-										type="primary"
-										icon={ <SaveOutlined /> }
-										htmlType="submit"
-										loading={ saving }
-										size="large"
-									>
-										{ __(
-											'Save Assignment',
-											'pressprimer-assignment'
-										) }
-									</Button>
-								</Space>
-							</div>
-
-							<Alert
-								message={ __(
-									'Assignment Editor Guide',
-									'pressprimer-assignment'
-								) }
-								description={
-									<>
-										<Paragraph
-											style={ { marginBottom: 8 } }
-										>
-											{ __(
-												'Create assignments for your students. Configure settings, set grading criteria, and manage file upload requirements.',
-												'pressprimer-assignment'
-											) }
-										</Paragraph>
-										<Paragraph
-											style={ { marginBottom: 0 } }
-										>
-											<strong>
-												{ __(
-													'Pro Tip:',
-													'pressprimer-assignment'
-												) }
-											</strong>{ ' ' }
-											{ __(
-												'Use the Settings tab to configure grading and submission options, and the File Settings tab to control which file types and sizes students can upload.',
-												'pressprimer-assignment'
-											) }
-										</Paragraph>
-									</>
-								}
-								type="info"
-								icon={ <QuestionCircleOutlined /> }
-								showIcon
-								closable
-							/>
-						</Space>
-					</div>
-
-					<Divider />
-
-					{ /* Tabbed Content */ }
-					<Tabs
-						activeKey={ activeTab }
-						onChange={ setActiveTab }
-						items={ tabItems }
-						size="large"
-					/>
-
-					{ /* Bottom Action Buttons */ }
-					<div
-						style={ {
-							background: '#fff',
-							padding: '20px 24px',
-							borderRadius: 8,
-							marginTop: 20,
-							display: 'flex',
-							justifyContent: 'flex-end',
-							gap: 12,
-							boxShadow: '0 2px 8px rgba(0, 0, 0, 0.06)',
+					<Form
+						form={ form }
+						layout="vertical"
+						onFinish={ handleSubmit }
+						onValuesChange={ dirty.markDirty }
+						onFinishFailed={ handleFinishFailed }
+						initialValues={ {
+							title: '',
+							description: '',
+							instructions: '',
+							grading_guidelines: '',
+							// New assignments default to Published: needing to
+							// remember the status switch was a stumbling block.
+							// Nothing exists until the user saves, and Draft
+							// stays one click away.
+							status: 'published',
+							theme: 'default',
+							submission_type: 'file',
+							max_points: 100,
+							passing_score: Number.isFinite(
+								parseFloat( defaults.passing_score )
+							)
+								? parseFloat( defaults.passing_score )
+								: 60,
+							allow_resubmission: false,
+							max_resubmissions: 1,
+							notification_email: '',
+							max_file_size: defaults.max_file_size || 5242880,
+							max_files: defaults.max_files || 5,
+							allowed_file_types: [
+								'pdf',
+								'docx',
+								'pptx',
+								'txt',
+								'rtf',
+								'odt',
+								'jpg',
+								'jpeg',
+								'png',
+								'gif',
+							],
+							rubric_enabled: false,
+							ai_auto_grade: false,
+							due_at: null,
+							late_policy: 'accept',
+							late_penalty_days: 7,
+							late_penalty_percent: 10,
+							late_penalty_basis: 'max_points',
+							late_cutoff_enabled: false,
+							late_cutoff_days: 7,
 						} }
 					>
-						<Button
-							icon={ <CloseOutlined /> }
-							onClick={ handleCancel }
+						{ /* Header */ }
+						<div className="ppa-editor-header">
+							<Space
+								direction="vertical"
+								style={ { width: '100%' } }
+							>
+								<div
+									style={ {
+										display: 'flex',
+										justifyContent: 'space-between',
+										alignItems: 'center',
+									} }
+								>
+									<Title level={ 2 } style={ { margin: 0 } }>
+										{ isNew
+											? __(
+													'Create New Assignment',
+													'pressprimer-assignment'
+											  )
+											: __(
+													'Edit Assignment',
+													'pressprimer-assignment'
+											  ) }
+									</Title>
+									<Space className="ppa-editor-header-actions">
+										<Button
+											icon={ <CloseOutlined /> }
+											onClick={ handleCancel }
+										>
+											{ __(
+												'Cancel',
+												'pressprimer-assignment'
+											) }
+										</Button>
+										<Button
+											icon={ <CopyOutlined /> }
+											onClick={ handleDuplicate }
+											disabled={ isNew || saving }
+											loading={ duplicating }
+										>
+											{ __(
+												'Duplicate',
+												'pressprimer-assignment'
+											) }
+										</Button>
+										<Button
+											type="primary"
+											icon={ <SaveOutlined /> }
+											htmlType="submit"
+											loading={ saving }
+											size="large"
+										>
+											{ __(
+												'Save Assignment',
+												'pressprimer-assignment'
+											) }
+										</Button>
+									</Space>
+								</div>
+
+								<Alert
+									message={ __(
+										'Assignment Editor Guide',
+										'pressprimer-assignment'
+									) }
+									description={
+										<>
+											<Paragraph
+												style={ { marginBottom: 8 } }
+											>
+												{ __(
+													'Create assignments for your students. Configure settings, set grading criteria, and manage file upload requirements.',
+													'pressprimer-assignment'
+												) }
+											</Paragraph>
+											<Paragraph
+												style={ { marginBottom: 0 } }
+											>
+												<strong>
+													{ __(
+														'Pro Tip:',
+														'pressprimer-assignment'
+													) }
+												</strong>{ ' ' }
+												{ __(
+													'Use the Settings tab to configure grading and submission options, and the File Settings tab to control which file types and sizes students can upload.',
+													'pressprimer-assignment'
+												) }
+											</Paragraph>
+										</>
+									}
+									type="info"
+									icon={ <QuestionCircleOutlined /> }
+									showIcon
+									closable
+								/>
+							</Space>
+						</div>
+
+						<Divider />
+
+						{ /* Tabbed Content */ }
+						<Tabs
+							activeKey={ activeTab }
+							onChange={ setActiveTab }
+							items={ tabItems }
 							size="large"
+						/>
+
+						{ /* Bottom Action Buttons */ }
+						<div
+							style={ {
+								background: '#fff',
+								padding: '20px 24px',
+								borderRadius: 8,
+								marginTop: 20,
+								display: 'flex',
+								justifyContent: 'flex-end',
+								gap: 12,
+								boxShadow: '0 2px 8px rgba(0, 0, 0, 0.06)',
+							} }
 						>
-							{ __( 'Cancel', 'pressprimer-assignment' ) }
-						</Button>
-						<Button
-							icon={ <CopyOutlined /> }
-							onClick={ handleDuplicate }
-							disabled={ isNew || saving }
-							loading={ duplicating }
-							size="large"
-						>
-							{ __( 'Duplicate', 'pressprimer-assignment' ) }
-						</Button>
-						<Button
-							type="primary"
-							icon={ <SaveOutlined /> }
-							htmlType="submit"
-							loading={ saving }
-							size="large"
-						>
-							{ __(
-								'Save Assignment',
-								'pressprimer-assignment'
-							) }
-						</Button>
-					</div>
-				</Form>
-			</Spin>
-		</div>
+							<Button
+								icon={ <CloseOutlined /> }
+								onClick={ handleCancel }
+								size="large"
+							>
+								{ __( 'Cancel', 'pressprimer-assignment' ) }
+							</Button>
+							<Button
+								icon={ <CopyOutlined /> }
+								onClick={ handleDuplicate }
+								disabled={ isNew || saving }
+								loading={ duplicating }
+								size="large"
+							>
+								{ __( 'Duplicate', 'pressprimer-assignment' ) }
+							</Button>
+							<Button
+								type="primary"
+								icon={ <SaveOutlined /> }
+								htmlType="submit"
+								loading={ saving }
+								size="large"
+							>
+								{ __(
+									'Save Assignment',
+									'pressprimer-assignment'
+								) }
+							</Button>
+						</div>
+					</Form>
+				</Spin>
+			</div>
+		</EditorProvider>
 	);
 };
 

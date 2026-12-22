@@ -38,6 +38,9 @@ const RichTextEditor = forwardRef(
 		const editorRef = useRef( null );
 		const editorInstanceRef = useRef( null );
 		const onChangeRef = useRef( onChange );
+		// TinyMCE tidies the HTML it's given and reports key presses that
+		// change nothing, so compare with its own copy before reporting.
+		const lastContentRef = useRef( '' );
 		const [ editorId ] = useState(
 			() => id || `ppa-rte-${ ++editorCounter }`
 		);
@@ -98,15 +101,21 @@ const RichTextEditor = forwardRef(
 								if ( value ) {
 									editor.setContent( value );
 								}
+								lastContentRef.current = editor.getContent();
 
 								editor.on(
 									'input change keyup undo redo',
 									() => {
-										if ( onChangeRef.current ) {
-											onChangeRef.current(
-												editor.getContent()
-											);
+										const content = editor.getContent();
+
+										if (
+											content === lastContentRef.current
+										) {
+											return;
 										}
+
+										lastContentRef.current = content;
+										onChangeRef.current?.( content );
 									}
 								);
 							},
@@ -147,6 +156,7 @@ const RichTextEditor = forwardRef(
 			const current = editorInstanceRef.current.getContent();
 			if ( ( value || '' ) !== current ) {
 				editorInstanceRef.current.setContent( value || '' );
+				lastContentRef.current = editorInstanceRef.current.getContent();
 			}
 		}, [ value, isInitialized ] );
 

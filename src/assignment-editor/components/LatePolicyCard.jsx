@@ -30,6 +30,7 @@ import {
 	ADMIN_DATETIME_FORMAT,
 	ADMIN_SHOWTIME,
 } from '../../shared/date-formats';
+import { useEditorContext } from '../EditorContext';
 
 const { Title, Text } = Typography;
 
@@ -45,9 +46,7 @@ const LatePolicyCard = ( { form } ) => {
 	const latePolicy = Form.useWatch( 'late_policy', form );
 	const cutoffEnabled = Form.useWatch( 'late_cutoff_enabled', form );
 
-	const timezoneString =
-		window.pressprimerAssignmentAdmin?.timezoneString || '';
-	const siteNow = window.pressprimerAssignmentAdmin?.siteNow || '';
+	const { timezoneString, siteNow } = useEditorContext().site;
 
 	return (
 		<Card

@@ -33,25 +33,14 @@ import {
 
 import RichTextEditor from '../../shared/components/RichTextEditor';
 import UpsellPrompt from '../../shared/components/UpsellPrompt';
+import { useEditorContext } from '../EditorContext';
+import {
+	getLegacyRubricEditor,
+	getLegacySettingsPanels,
+} from '../legacyAddons';
+import AddonPanel from './AddonPanel';
 
 const { Title } = Typography;
-
-// Rubric editor is registered globally by the Educator addon.
-const RubricEditor = window.PPAERubricEditor || null;
-
-// Premium touchpoints for this surface, resolved server-side by the
-// touchpoint registry (empty for non-admins or when the addons are active).
-const editorTouchpoints =
-	window.pressprimerAssignmentEditorData?.touchpoints || {};
-
-// Check if the Educator addon is active.
-const educatorActive =
-	window.pressprimerAssignmentAdmin?.addons?.educator || false;
-
-// Check if the School addon is active and an AI provider is configured.
-const schoolActive = window.pressprimerAssignmentAdmin?.addons?.school || false;
-const schoolProviderConfigured =
-	window.pressprimerAssignmentEditorData?.school_provider_configured || false;
 
 /**
  * Settings Panel Component
@@ -68,6 +57,19 @@ const SettingsPanel = ( {
 	onRubricDataChange,
 	onRubricTotalChange,
 } ) => {
+	const { data, site, surface } = useEditorContext();
+
+	// Educator's rubric editor, or null.
+	const RubricEditor = getLegacyRubricEditor( surface );
+
+	// Prompts for add-ons the site doesn't have. Empty for everyone but
+	// administrators, and on the dashboard.
+	const { touchpoints } = data;
+
+	// Auto-grading needs School with an AI provider set up.
+	const canAutoGrade =
+		site.addons.school && !! data.school_provider_configured;
+
 	// Watch allow_resubmission to show/hide max_resubmissions.
 	const allowResubmission = Form.useWatch( 'allow_resubmission', form );
 
@@ -319,9 +321,9 @@ const SettingsPanel = ( {
 
 				{ /* Groups touchpoint — where the group assignment selector
 				    lives once Educator is active. Server-gated. */ }
-				{ editorTouchpoints[ 'editor-sidebar' ] && (
+				{ touchpoints[ 'editor-sidebar' ] && (
 					<UpsellPrompt
-						touchpoint={ editorTouchpoints[ 'editor-sidebar' ] }
+						touchpoint={ touchpoints[ 'editor-sidebar' ] }
 						style={ { marginTop: 8 } }
 					/>
 				) }
@@ -510,8 +512,8 @@ const SettingsPanel = ( {
 					</Form.Item>
 				) }
 
-				{ /* Rubric section — only when Educator addon is active */ }
-				{ educatorActive && (
+				{ /* Rubric section — only with Educator's rubric editor */ }
+				{ RubricEditor && (
 					<>
 						<Divider />
 						<Form.Item
@@ -544,18 +546,20 @@ const SettingsPanel = ( {
 							</Checkbox>
 						</Form.Item>
 
-						{ rubricEnabled && RubricEditor && (
-							<RubricEditor
-								initialData={ rubricData }
-								onDataChange={ onRubricDataChange }
-								onTotalChange={ onRubricTotalChange }
-							/>
+						{ rubricEnabled && (
+							<AddonPanel>
+								<RubricEditor
+									initialData={ rubricData }
+									onDataChange={ onRubricDataChange }
+									onTotalChange={ onRubricTotalChange }
+								/>
+							</AddonPanel>
 						) }
 					</>
 				) }
 
 				{ /* Auto-grade — only when School addon is active and provider configured */ }
-				{ schoolActive && schoolProviderConfigured && (
+				{ canAutoGrade && (
 					<>
 						<Divider />
 						<Form.Item
@@ -607,13 +611,11 @@ const SettingsPanel = ( {
 
 				{ /* Anonymous grading touchpoint — where the Enterprise
 				    per-assignment toggle lives once active. Server-gated. */ }
-				{ editorTouchpoints[ 'grading-options' ] && (
+				{ touchpoints[ 'grading-options' ] && (
 					<>
 						<Divider />
 						<UpsellPrompt
-							touchpoint={
-								editorTouchpoints[ 'grading-options' ]
-							}
+							touchpoint={ touchpoints[ 'grading-options' ] }
 						/>
 					</>
 				) }
@@ -625,12 +627,10 @@ const SettingsPanel = ( {
 			    Each entry is a React component rendered with no
 			    props; the addon reads context (e.g., assignmentId)
 			    from window.pressprimerAssignmentEditorData. */ }
-			{ ( typeof window !== 'undefined' &&
-			Array.isArray( window.PPAEditorSettingsAddons )
-				? window.PPAEditorSettingsAddons
-				: []
-			).map( ( AddonPanel, index ) => (
-				<AddonPanel key={ `ppa-addon-settings-${ index }` } />
+			{ getLegacySettingsPanels( surface ).map( ( Panel, index ) => (
+				<AddonPanel key={ `ppa-addon-settings-${ index }` }>
+					<Panel />
+				</AddonPanel>
 			) ) }
 
 			{ /* Submission Settings */ }
