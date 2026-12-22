@@ -5,10 +5,9 @@
  * @since 1.0.0
  */
 
-import { useState, useEffect, useMemo } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { useCallback, useMemo, useRef, useState } from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
-import dayjs from 'dayjs';
 import {
 	Form,
 	Button,
@@ -30,6 +29,9 @@ import {
 
 import { EditorProvider } from '../EditorContext';
 import { useDirtyTracker } from '../dirty';
+import { emitDuplicated, emitSaved } from '../events';
+import { getInitialValues } from '../initialValues';
+import { hasSlot, useSlotHost, useVisibleSlots } from '../slots';
 import {
 	getLegacyAfterSave,
 	getLegacyRubricEditor,
@@ -39,52 +41,9 @@ import SettingsPanel from './SettingsPanel';
 import SchedulingPanel from './SchedulingPanel';
 import FileSettingsPanel from './FileSettingsPanel';
 import CategoriesPanel from './CategoriesPanel';
+import EditorSlot from './EditorSlot';
 
 const { Title, Paragraph } = Typography;
-
-/**
- * Convert stored hours into whole days for the editor fields.
- *
- * The 2.2 policy stores durations in hours; the editor works in days.
- * Non-multiples of 24 (legacy data) round up so the stored window is
- * never presented shorter than it is.
- *
- * @param {number|string|null} hours Stored hour count.
- * @return {number|null} Whole days, or null when empty.
- */
-const hoursToDays = ( hours ) => {
-	const numeric = parseFloat( hours );
-	if ( isNaN( numeric ) || numeric <= 0 ) {
-		return null;
-	}
-	return Math.ceil( numeric / 24 );
-};
-
-/**
- * Coerce the incoming allowed-file-types value to an array (or null).
- *
- * The data layer must deliver an array, but a JSON string here is
- * treacherous: a checkbox group fed a string renders correct-looking
- * boxes (substring matching), then the first toggle spreads the string
- * into characters and wipes the selection. Never pass a string through.
- *
- * @param {*} value Raw value from the localized editor data.
- * @return {Array|null} Extension array, or null so the caller's default applies.
- */
-const normalizeFileTypes = ( value ) => {
-	if ( Array.isArray( value ) ) {
-		return value;
-	}
-	if ( typeof value === 'string' && '' !== value ) {
-		try {
-			const parsed = JSON.parse( value );
-			return Array.isArray( parsed ) ? parsed : null;
-		} catch ( e ) {
-			return null;
-		}
-	}
-	return null;
-};
 
 /**
  * Main Assignment Editor Component
@@ -106,15 +65,38 @@ const AssignmentEditor = ( {
 	const [ form ] = Form.useForm();
 	const [ saving, setSaving ] = useState( false );
 	const [ duplicating, setDuplicating ] = useState( false );
-	const [ currentId, setCurrentId ] = useState( assignmentData.id || null );
+	const [ currentId, setCurrentId ] = useState(
+		parseInt( assignmentData.id, 10 ) || 0
+	);
 	const [ activeTab, setActiveTab ] = useState( 'settings' );
 	const [ selectedCategories, setSelectedCategories ] = useState(
 		assignmentData.categories || []
 	);
-	const [ rubricData, setRubricData ] = useState( null );
+	const [ rubricData, setRubricData ] = useState(
+		assignmentData.rubric || null
+	);
+	const [ initialValues ] = useState( () =>
+		getInitialValues( assignmentData )
+	);
 
-	// Defaults from plugin settings (provided for new assignments).
-	const defaults = assignmentData.defaults || {};
+	// Every value, with or without a field on screen. The form itself is
+	// empty until it renders.
+	const getValues = useCallback(
+		() => ( { ...initialValues, ...form.getFieldsValue( true ) } ),
+		[ form, initialValues ]
+	);
+	const { host: slotHost, fieldStates } = useSlotHost(
+		form,
+		getValues,
+		dirty.markDirty
+	);
+
+	// Pop-ups go inside the dashboard, so that its styles reach them.
+	const containerRef = useRef( null );
+	const getPopupContainer = useCallback(
+		() => containerRef.current?.closest( '.ppa-shell' ) || document.body,
+		[]
+	);
 
 	const isNew = ! currentId;
 
@@ -125,159 +107,114 @@ const AssignmentEditor = ( {
 			surface,
 			nav,
 			markDirty: dirty.markDirty,
+			form,
+			getValues,
+			entityId: currentId,
+			slotHost,
+			fieldStates,
+			getPopupContainer,
+			theme: {},
 		} ),
-		[ assignmentData, surface, nav, dirty ]
+		[
+			assignmentData,
+			surface,
+			nav,
+			dirty,
+			form,
+			getValues,
+			currentId,
+			slotHost,
+			fieldStates,
+			getPopupContainer,
+		]
 	);
+	const tabSlots = useVisibleSlots( 'assignment.tab', editorContext );
 
-	// Initialize form with assignment data.
-	useEffect( () => {
-		if ( assignmentData.id ) {
-			// wp_localize_script converts all values to strings,
-			// so parse numeric/boolean fields explicitly.
-			const allowResub =
-				parseInt( assignmentData.allow_resubmission, 10 ) === 1;
-			const maxResub = parseInt( assignmentData.max_resubmissions, 10 );
+	/**
+	 * Save what 2.x add-ons keep for the assignment.
+	 *
+	 * @param {number} id     Assignment ID.
+	 * @param {Object} values Form values.
+	 * @return {Promise<Object[]>} Failures, as { label, error }.
+	 */
+	const saveLegacyAddons = async ( id, values ) => {
+		const failures = [];
 
-			const rubricEnabled =
-				parseInt( assignmentData.rubric_enabled, 10 ) === 1;
+		// Educator's rubric. Only when its rubric editor was on the page:
+		// otherwise the box wasn't shown, and an unchecked value doesn't mean
+		// the author wants the rubric deleted.
+		if (
+			getLegacyRubricEditor( surface ) &&
+			! hasSlot( 'assignment.grading', 'educator-rubric', surface )
+		) {
+			const path = `/ppae/v1/assignments/${ id }/rubric`;
 
-			const aiAutoGrade =
-				parseInt( assignmentData.ai_auto_grade, 10 ) === 1;
-
-			const fieldValues = {
-				title: assignmentData.title || '',
-				description: assignmentData.description || '',
-				instructions: assignmentData.instructions || '',
-				grading_guidelines: assignmentData.grading_guidelines || '',
-				status: assignmentData.status || 'draft',
-				theme: assignmentData.theme || 'default',
-				submission_type: assignmentData.submission_type || 'file',
-				max_points: parseFloat( assignmentData.max_points ) || 100,
-				// A passing score of 0 is valid; only a missing value falls back.
-				passing_score: Number.isFinite(
-					parseFloat( assignmentData.passing_score )
-				)
-					? parseFloat( assignmentData.passing_score )
-					: 60,
-				allow_resubmission: allowResub,
-				max_resubmissions: isNaN( maxResub ) ? 1 : maxResub,
-				notification_email: assignmentData.notification_email || '',
-				max_file_size:
-					parseInt( assignmentData.max_file_size, 10 ) || 5242880,
-				max_files: parseInt( assignmentData.max_files, 10 ) || 5,
-				// Fallback list for legacy rows with no saved types —
-				// deliberately excludes pptx (2.2): existing assignments
-				// never gain a new allowed type from an update.
-				allowed_file_types: normalizeFileTypes(
-					assignmentData.allowed_file_types
-				) || [
-					'pdf',
-					'docx',
-					'txt',
-					'rtf',
-					'odt',
-					'jpg',
-					'jpeg',
-					'png',
-					'gif',
-				],
-				rubric_enabled: rubricEnabled,
-				ai_auto_grade: aiAutoGrade,
-			};
-
-			// Late policy (2.2): map the stored config into the editor's
-			// day-based fields. The penalty window doubles as the cutoff
-			// ("late by up to X days, deduct Y%, closed after that").
-			const schedule = assignmentData.late_penalty_schedule || null;
-			const cutoffDays = hoursToDays(
-				schedule ? schedule.cutoff_hours : null
-			);
-
-			fieldValues.due_at = assignmentData.due_at
-				? dayjs( assignmentData.due_at )
-				: null;
-			fieldValues.late_policy = assignmentData.late_policy || 'accept';
-			fieldValues.late_penalty_days = cutoffDays || 7;
-			fieldValues.late_penalty_percent =
-				schedule && schedule.penalty_percent !== null
-					? parseFloat( schedule.penalty_percent )
-					: 10;
-			fieldValues.late_penalty_basis =
-				schedule && schedule.basis === 'raw_score'
-					? 'raw_score'
-					: 'max_points';
-			fieldValues.late_cutoff_enabled = !! cutoffDays;
-			fieldValues.late_cutoff_days = cutoffDays || 7;
-
-			form.setFieldsValue( fieldValues );
-
-			// Initialize rubric data from existing rubric structure.
-			if ( assignmentData.rubric ) {
-				setRubricData( assignmentData.rubric );
+			if ( ! values.rubric_enabled ) {
+				await apiFetch( { path, method: 'DELETE' } ).catch( () => {
+					// Ignore 404 — no rubric to delete.
+				} );
+			} else if ( rubricData ) {
+				await apiFetch( {
+					path,
+					method: 'POST',
+					data: { criteria: rubricData },
+				} ).catch( ( error ) =>
+					failures.push( {
+						label: __( 'The rubric', 'pressprimer-assignment' ),
+						error,
+					} )
+				);
 			}
-		} else if ( assignmentData.template ) {
-			// Guided-tour template prefill (new assignments only): the
-			// sanitized pack hydrates the real form, so rich text renders
-			// in the actual editor. Only fields the pack provides are set
-			// — the tour's "blank" pack carries just status=published, so
-			// the publish stop is a single Save click. No draft exists
-			// until the user saves.
-			const template = assignmentData.template;
-			const templateValues = {};
-
-			if ( template.title ) {
-				templateValues.title = template.title;
-			}
-			if ( template.description ) {
-				templateValues.description = template.description;
-			}
-			if ( template.instructions ) {
-				templateValues.instructions = template.instructions;
-			}
-			if ( template.grading_guidelines ) {
-				templateValues.grading_guidelines = template.grading_guidelines;
-			}
-			if ( template.max_points ) {
-				templateValues.max_points =
-					parseFloat( template.max_points ) || 100;
-			}
-			if ( template.passing_score ) {
-				templateValues.passing_score =
-					parseFloat( template.passing_score ) || 60;
-			}
-			if ( template.submission_type ) {
-				templateValues.submission_type = template.submission_type;
-			}
-			if (
-				Array.isArray( template.allowed_file_types ) &&
-				template.allowed_file_types.length
-			) {
-				templateValues.allowed_file_types = template.allowed_file_types;
-			}
-			if ( template.status ) {
-				templateValues.status = template.status;
-			}
-
-			form.setFieldsValue( templateValues );
 		}
-	}, [ assignmentData, form ] );
+
+		for ( const callback of getLegacyAfterSave( surface ) ) {
+			try {
+				await callback( { id, values } );
+			} catch ( error ) {
+				failures.push( { error } );
+			}
+		}
+
+		return failures;
+	};
 
 	/**
 	 * Handle form submission.
 	 *
-	 * @param {Object} values Form values.
+	 * @param {Object} formValues Form values.
 	 */
-	const handleSubmit = async ( values ) => {
+	const handleSubmit = async ( formValues ) => {
+		// Set once the assignment is stored: from then on, nothing may
+		// report that it wasn't saved.
+		let saved = null;
+		const assignmentId = currentId;
+		const isCreate = ! assignmentId;
+
+		// Slots can set values that have no field on screen.
+		const values = { ...formValues, ...slotHost.getSetValues() };
+
 		try {
 			setSaving( true );
 
-			const assignmentId = currentId || assignmentData.id;
+			const problems = await slotHost.validate( {
+				entityId: assignmentId,
+				isNew: isCreate,
+				values: getValues(),
+			} );
+
+			if ( problems.length ) {
+				problems.forEach( ( problem ) =>
+					message.error( problem.message )
+				);
+				setActiveTab( problems[ 0 ].tab );
+				return;
+			}
 
 			// Prepare payload — exclude rubric_enabled (managed by Educator
 			// endpoints) and the late-policy helper fields (collapsed into
 			// one structured config object below).
 			const {
-				rubric_enabled: rubricEnabledValue,
+				rubric_enabled: rubricEnabled,
 				late_penalty_days: latePenaltyDays,
 				late_penalty_percent: latePenaltyPercent,
 				late_penalty_basis: latePenaltyBasis,
@@ -332,84 +269,71 @@ const AssignmentEditor = ( {
 
 			const method = assignmentId ? 'PUT' : 'POST';
 
-			const response = await apiFetch( {
+			saved = await apiFetch( {
 				path: endpoint,
 				method,
 				data: payload,
 			} );
-
-			// Resolve the saved assignment ID.
-			const savedId = assignmentId || response.id;
-
-			// Update state and URL immediately after creation so that
-			// subsequent saves use PUT (update) instead of POST (create),
-			// even if the rubric save below fails.
-			if ( ! assignmentId && response.id ) {
-				setLegacyAssignmentId( surface, response.id );
-				setCurrentId( response.id );
-				nav.edit( 'assignment', response.id, { replace: true } );
-			}
-
-			// Save or delete rubric via Educator endpoints. Only when its rubric
-			// editor was on the page: otherwise the box wasn't shown, and an
-			// unchecked value doesn't mean the author wants the rubric deleted.
-			if ( savedId && getLegacyRubricEditor( surface ) ) {
-				if ( rubricEnabledValue && rubricData ) {
-					await apiFetch( {
-						path: `/ppae/v1/assignments/${ savedId }/rubric`,
-						method: 'POST',
-						data: { criteria: rubricData },
-					} );
-				} else if ( ! rubricEnabledValue ) {
-					// Delete rubric (sets rubric_enabled = 0).
-					await apiFetch( {
-						path: `/ppae/v1/assignments/${ savedId }/rubric`,
-						method: 'DELETE',
-					} ).catch( () => {
-						// Ignore 404 — no rubric to delete.
-					} );
-				}
-			}
-
-			// Addon hook: callbacks registered on window.PPAEditorAfterSave
-			// run after the main save resolves, so addons can persist
-			// their own per-assignment settings (e.g., annotation toggles)
-			// using the saved assignment ID. A callback throwing only
-			// surfaces an inline error — the main assignment save has
-			// already succeeded by this point.
-			let addonsSaved = true;
-			if ( savedId ) {
-				for ( const callback of getLegacyAfterSave( surface ) ) {
-					try {
-						await callback( { id: savedId, values } );
-					} catch ( addonError ) {
-						addonsSaved = false;
-						message.error(
-							addonError?.message ||
-								__(
-									'An addon failed to save its settings.',
-									'pressprimer-assignment'
-								)
-						);
-					}
-				}
-			}
-
-			if ( addonsSaved ) {
-				dirty.markClean();
-			}
-
-			message.success(
-				__( 'Assignment saved successfully!', 'pressprimer-assignment' )
-			);
 		} catch ( error ) {
 			message.error(
 				error.message ||
 					__( 'Failed to save assignment.', 'pressprimer-assignment' )
 			);
+			return;
 		} finally {
-			setSaving( false );
+			// Keep the form covered while add-ons save.
+			if ( ! saved ) {
+				setSaving( false );
+			}
 		}
+
+		const savedId = assignmentId || saved.id;
+
+		// Later saves must update this assignment, not create another.
+		if ( isCreate ) {
+			setLegacyAssignmentId( surface, savedId );
+			setCurrentId( savedId );
+			nav.edit( 'assignment', savedId, { replace: true } );
+		}
+
+		const failures = [
+			...( await saveLegacyAddons( savedId, values ) ),
+			...( await slotHost.afterSave( {
+				entityId: savedId,
+				isNew: isCreate,
+				values: getValues(),
+				response: saved,
+			} ) ),
+		];
+
+		if ( failures.length ) {
+			failures.forEach( ( { label, error } ) => {
+				const text = sprintf(
+					/* translators: %s: name of an add-on's panel */
+					__(
+						'Saved. %s couldn’t save its settings.',
+						'pressprimer-assignment'
+					),
+					label || __( 'An add-on panel', 'pressprimer-assignment' )
+				);
+				message.error(
+					error?.message ? `${ text } ${ error.message }` : text
+				);
+			} );
+		} else {
+			dirty.markClean();
+			message.success(
+				__( 'Assignment saved successfully!', 'pressprimer-assignment' )
+			);
+		}
+
+		emitSaved( {
+			assignmentId: savedId,
+			isNew: isCreate,
+			status: saved.status,
+			surface,
+		} );
+		setSaving( false );
 	};
 
 	/**
@@ -500,6 +424,11 @@ const AssignmentEditor = ( {
 			} );
 
 			if ( response?.id ) {
+				emitDuplicated( {
+					sourceId: currentId,
+					assignmentId: response.id,
+					surface,
+				} );
 				dirty.markClean();
 				nav.edit( 'assignment', response.id );
 				return;
@@ -598,11 +527,22 @@ const AssignmentEditor = ( {
 				/>
 			),
 		},
+		...tabSlots.map( ( def ) => ( {
+			key: def.tab,
+			label: def.label || def.key,
+			// Its validators and after-save hooks must work even if the tab
+			// is never opened.
+			forceRender: true,
+			children: <EditorSlot key={ def.uid } def={ def } />,
+		} ) ),
 	];
 
 	return (
 		<EditorProvider value={ editorContext }>
-			<div className="ppa-assignment-editor-container">
+			<div
+				className="ppa-assignment-editor-container"
+				ref={ containerRef }
+			>
 				{ modalHolder }
 				<Spin
 					spinning={ saving }
@@ -614,51 +554,7 @@ const AssignmentEditor = ( {
 						onFinish={ handleSubmit }
 						onValuesChange={ dirty.markDirty }
 						onFinishFailed={ handleFinishFailed }
-						initialValues={ {
-							title: '',
-							description: '',
-							instructions: '',
-							grading_guidelines: '',
-							// New assignments default to Published: needing to
-							// remember the status switch was a stumbling block.
-							// Nothing exists until the user saves, and Draft
-							// stays one click away.
-							status: 'published',
-							theme: 'default',
-							submission_type: 'file',
-							max_points: 100,
-							passing_score: Number.isFinite(
-								parseFloat( defaults.passing_score )
-							)
-								? parseFloat( defaults.passing_score )
-								: 60,
-							allow_resubmission: false,
-							max_resubmissions: 1,
-							notification_email: '',
-							max_file_size: defaults.max_file_size || 5242880,
-							max_files: defaults.max_files || 5,
-							allowed_file_types: [
-								'pdf',
-								'docx',
-								'pptx',
-								'txt',
-								'rtf',
-								'odt',
-								'jpg',
-								'jpeg',
-								'png',
-								'gif',
-							],
-							rubric_enabled: false,
-							ai_auto_grade: false,
-							due_at: null,
-							late_policy: 'accept',
-							late_penalty_days: 7,
-							late_penalty_percent: 10,
-							late_penalty_basis: 'max_points',
-							late_cutoff_enabled: false,
-							late_cutoff_days: 7,
-						} }
+						initialValues={ initialValues }
 					>
 						{ /* Header */ }
 						<div className="ppa-editor-header">
@@ -763,7 +659,13 @@ const AssignmentEditor = ( {
 
 						{ /* Tabbed Content */ }
 						<Tabs
-							activeKey={ activeTab }
+							activeKey={
+								tabItems.some(
+									( { key } ) => key === activeTab
+								)
+									? activeTab
+									: 'settings'
+							}
 							onChange={ setActiveTab }
 							items={ tabItems }
 							size="large"

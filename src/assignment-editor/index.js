@@ -9,6 +9,7 @@ import { createRoot } from '@wordpress/element';
 import { message } from 'antd';
 import AssignmentEditor from './components/AssignmentEditor';
 import { createAdminNav } from './adminNav';
+import { getSlotRegistry } from './slots';
 import './style.css';
 
 // Configure Ant Design message component.
@@ -17,6 +18,9 @@ message.config( {
 	duration: 10,
 	maxCount: 3,
 } );
+
+// Create registerSlot() now, for add-on scripts that load after this one.
+getSlotRegistry();
 
 // Wait for DOM to be ready.
 document.addEventListener( 'DOMContentLoaded', () => {

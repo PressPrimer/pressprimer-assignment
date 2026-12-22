@@ -5,6 +5,7 @@
  * @since 1.0.0
  */
 
+import { Fragment } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import {
 	Form,
@@ -38,7 +39,9 @@ import {
 	getLegacyRubricEditor,
 	getLegacySettingsPanels,
 } from '../legacyAddons';
+import { hasSlot, useVisibleSlots } from '../slots';
 import AddonPanel from './AddonPanel';
+import EditorSlot from './EditorSlot';
 
 const { Title } = Typography;
 
@@ -57,10 +60,19 @@ const SettingsPanel = ( {
 	onRubricDataChange,
 	onRubricTotalChange,
 } ) => {
-	const { data, site, surface } = useEditorContext();
+	const editor = useEditorContext();
+	const { data, site, surface, fieldStates } = editor;
+	const gradingSlots = useVisibleSlots( 'assignment.grading', editor );
+	const cardSlots = useVisibleSlots( 'assignment.settings.card', editor );
 
-	// Educator's rubric editor, or null.
-	const RubricEditor = getLegacyRubricEditor( surface );
+	// Educator 2.x's rubric editor, or null. Its 3.0 slot replaces it.
+	const RubricEditor = hasSlot(
+		'assignment.grading',
+		'educator-rubric',
+		surface
+	)
+		? null
+		: getLegacyRubricEditor( surface );
 
 	// Prompts for add-ons the site doesn't have. Empty for everyone but
 	// administrators, and on the dashboard.
@@ -376,13 +388,14 @@ const SettingsPanel = ( {
 								</Space>
 							}
 							name="max_points"
+							hidden={ fieldStates.max_points.hidden }
 							extra={
 								rubricEnabled
 									? __(
 											'Synced to rubric total.',
 											'pressprimer-assignment'
 									  )
-									: undefined
+									: fieldStates.max_points.help
 							}
 						>
 							<InputNumber
@@ -391,7 +404,10 @@ const SettingsPanel = ( {
 								step={ 1 }
 								style={ { width: 150 } }
 								size="small"
-								disabled={ !! rubricEnabled }
+								disabled={
+									!! rubricEnabled ||
+									fieldStates.max_points.disabled
+								}
 								addonAfter={ __(
 									'pts',
 									'pressprimer-assignment'
@@ -425,6 +441,8 @@ const SettingsPanel = ( {
 								</Space>
 							}
 							name="passing_score"
+							hidden={ fieldStates.passing_score.hidden }
+							extra={ fieldStates.passing_score.help }
 							dependencies={ [ 'max_points' ] }
 							rules={ [
 								( { getFieldValue } ) => ( {
@@ -463,6 +481,7 @@ const SettingsPanel = ( {
 								min={ 0 }
 								max={ 100000 }
 								step={ 1 }
+								disabled={ fieldStates.passing_score.disabled }
 								style={ { width: 150 } }
 								size="small"
 								addonAfter={ __(
@@ -477,6 +496,8 @@ const SettingsPanel = ( {
 				{ /* Grading guidelines — hidden when rubric is enabled */ }
 				{ ! rubricEnabled && (
 					<Form.Item
+						hidden={ fieldStates.grading_guidelines.hidden }
+						extra={ fieldStates.grading_guidelines.help }
 						label={
 							<Space>
 								<span>
@@ -504,6 +525,7 @@ const SettingsPanel = ( {
 					>
 						<RichTextEditor
 							rows={ 4 }
+							disabled={ fieldStates.grading_guidelines.disabled }
 							placeholder={ __(
 								'Grading criteria and rubric notes for graders…',
 								'pressprimer-assignment'
@@ -557,6 +579,13 @@ const SettingsPanel = ( {
 						) }
 					</>
 				) }
+
+				{ gradingSlots.map( ( def ) => (
+					<Fragment key={ def.uid }>
+						<Divider />
+						<EditorSlot def={ def } />
+					</Fragment>
+				) ) }
 
 				{ /* Auto-grade — only when School addon is active and provider configured */ }
 				{ canAutoGrade && (
@@ -631,6 +660,10 @@ const SettingsPanel = ( {
 				<AddonPanel key={ `ppa-addon-settings-${ index }` }>
 					<Panel />
 				</AddonPanel>
+			) ) }
+
+			{ cardSlots.map( ( def ) => (
+				<EditorSlot key={ def.uid } def={ def } />
 			) ) }
 
 			{ /* Submission Settings */ }

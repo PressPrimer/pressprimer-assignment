@@ -1,9 +1,8 @@
 /**
  * Editor context
  *
- * What the editor shares with its panels, which read no window globals: the
- * data it started with, where it runs, how it navigates, and how to say that
- * something changed.
+ * What the editor shares with its panels and slots, which read no window
+ * globals. See the value AssignmentEditor builds.
  *
  * @package
  * @since 3.0.0
@@ -18,6 +17,6 @@ export const EditorProvider = EditorContext.Provider;
 /**
  * Read the editor context.
  *
- * @return {{data: Object, site: Object, surface: string, nav: Object, markDirty: Function}} Context.
+ * @return {Object} Context.
  */
 export const useEditorContext = () => useContext( EditorContext );

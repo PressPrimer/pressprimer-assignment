@@ -79,14 +79,14 @@ const Onboarding = () => {
 	const step = getStep( currentStep );
 
 	/**
-	 * Listen for editor saves (bridged from PPAEditorAfterSave)
+	 * Listen for editor saves
 	 *
 	 * Remembers the saved assignment for the page step, and advances
 	 * the publish stop automatically when the user publishes for real.
 	 */
 	useEffect( () => {
 		const onSaved = ( event ) => {
-			const { id, status } = event.detail || {};
+			const { assignmentId: id, status } = event.detail;
 
 			if ( id ) {
 				setSavedAssignment( { id, status: status || null } );
@@ -102,9 +102,9 @@ const Onboarding = () => {
 			}
 		};
 
-		window.addEventListener( 'ppa:assignment-saved', onSaved );
+		document.addEventListener( 'ppa-assignment-saved', onSaved );
 		return () =>
-			window.removeEventListener( 'ppa:assignment-saved', onSaved );
+			document.removeEventListener( 'ppa-assignment-saved', onSaved );
 	}, [ isActive, step, nextStep ] );
 
 	/**

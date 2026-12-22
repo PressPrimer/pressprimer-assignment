@@ -530,6 +530,17 @@ class PressPrimer_Assignment_REST_Assignments {
 			]
 		);
 
+		/**
+		 * Fires after an assignment is created or updated over REST.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param PressPrimer_Assignment_Assignment $assignment The saved assignment.
+		 * @param array                             $data       The sanitized fields from the request.
+		 * @param bool                              $is_new     Whether the assignment was just created.
+		 */
+		do_action( 'pressprimer_assignment_rest_assignment_saved', $assignment, $data, true );
+
 		return rest_ensure_response( $this->prepare_item_for_response( $assignment ) );
 	}
 
@@ -663,6 +674,9 @@ class PressPrimer_Assignment_REST_Assignments {
 				]
 			);
 		}
+
+		/** This action is documented in the create_item() method of this class. */
+		do_action( 'pressprimer_assignment_rest_assignment_saved', $assignment, $data, false );
 
 		return rest_ensure_response( $this->prepare_item_for_response( $assignment ) );
 	}

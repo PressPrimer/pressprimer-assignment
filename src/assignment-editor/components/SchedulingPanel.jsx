@@ -14,7 +14,9 @@
 import UpsellPrompt from '../../shared/components/UpsellPrompt';
 import { useEditorContext } from '../EditorContext';
 import { getLegacySchedulingPanels } from '../legacyAddons';
+import { useVisibleSlots } from '../slots';
 import AddonPanel from './AddonPanel';
+import EditorSlot from './EditorSlot';
 import LatePolicyCard from './LatePolicyCard';
 
 /**
@@ -25,7 +27,9 @@ import LatePolicyCard from './LatePolicyCard';
  * @return {JSX.Element} The scheduling panel.
  */
 const SchedulingPanel = ( { form } ) => {
-	const { data, surface } = useEditorContext();
+	const editor = useEditorContext();
+	const { data, surface } = editor;
+	const cardSlots = useVisibleSlots( 'assignment.scheduling.card', editor );
 	const touchpoint = data.touchpoints[ 'scheduling-tab' ];
 
 	return (
@@ -36,6 +40,12 @@ const SchedulingPanel = ( { form } ) => {
 			{ /* Per-student overrides touchpoint — where the Educator
 			    overrides panel lives once active. Server-gated. */ }
 			{ touchpoint && <UpsellPrompt touchpoint={ touchpoint } /> }
+
+			{ cardSlots.map( ( def ) => (
+				<div key={ def.uid } style={ { marginBottom: 24 } }>
+					<EditorSlot def={ def } />
+				</div>
+			) ) }
 
 			{ /* Addon scheduling panels — registered via the
 			    window.PPAEditorSchedulingAddons array so addons can

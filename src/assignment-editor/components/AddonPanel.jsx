@@ -16,11 +16,15 @@ import { useEditorContext } from '../EditorContext';
 
 const CONTROLS = 'button, [role="switch"], .ant-select-item-option';
 
-class PanelBoundary extends Component {
+export class PanelBoundary extends Component {
 	state = { failed: false };
 
 	static getDerivedStateFromError() {
 		return { failed: true };
+	}
+
+	componentDidCatch() {
+		this.props.onCrash?.();
 	}
 
 	render() {
