@@ -56,6 +56,14 @@ class PressPrimer_Assignment_LearnDash {
 	private $assignment_rendered = false;
 
 	/**
+	 * Per-request lock results, keyed by "user ID:assignment ID"
+	 *
+	 * @since 3.0.0
+	 * @var array<string, array|null>
+	 */
+	private $locks = [];
+
+	/**
 	 * Initialize the integration
 	 *
 	 * @since 1.0.0
@@ -87,6 +95,9 @@ class PressPrimer_Assignment_LearnDash {
 		add_filter( 'the_content', [ $this, 'maybe_display_assignment' ], 20 );
 		add_filter( 'learndash_template_after_include_html', [ $this, 'append_assignment_to_modern_tabs' ], 10, 3 );
 		add_filter( 'learndash_mark_complete', [ $this, 'maybe_hide_mark_complete' ], 10, 2 );
+
+		// Lock an assignment until its lesson's topics are done, wherever it shows.
+		add_filter( 'pressprimer_assignment_submission_lock', [ $this, 'filter_submission_lock' ], 10, 3 );
 
 		// Completion tracking — mark LD content complete when assignment is passed.
 		add_action( 'pressprimer_assignment_submission_passed', [ $this, 'handle_assignment_passed' ], 10, 2 );
@@ -654,10 +665,12 @@ class PressPrimer_Assignment_LearnDash {
 	/**
 	 * Build the assignment markup for a lesson or topic
 	 *
+	 * The shortcode applies the submission lock, as on any other page.
+	 *
 	 * @since 2.2.4 Extracted from maybe_display_assignment().
 	 *
 	 * @param int $post_id Lesson or topic ID.
-	 * @return string Assignment markup, the locked placeholder, or '' when none is attached.
+	 * @return string Assignment markup, or '' when none is attached.
 	 */
 	private function get_assignment_html( $post_id ) {
 		$assignment_id = get_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID, true );
@@ -678,31 +691,6 @@ class PressPrimer_Assignment_LearnDash {
 
 		// Mark as rendered before processing.
 		$this->assignment_rendered = true;
-
-		// Check lesson restriction — assignment locked until all topics in the lesson are complete.
-		if ( 'sfwd-lessons' === get_post_type( $post_id ) ) {
-			if ( ! $this->are_lesson_topics_complete( $post_id ) ) {
-				$restriction_message = get_option( 'pressprimer_assignment_learndash_restriction_message', '' );
-				if ( empty( $restriction_message ) ) {
-					$restriction_message = __( 'Complete all topics in this lesson to unlock the assignment.', 'pressprimer-assignment' );
-				}
-
-				$frontend = new PressPrimer_Assignment_Frontend();
-				$frontend->enqueue_assets();
-
-				$renderer = new PressPrimer_Assignment_Assignment_Renderer();
-
-				return $renderer->render_lock_placeholder(
-					$assignment,
-					[
-						'title'        => '',
-						'message'      => $restriction_message,
-						'unlock_url'   => '',
-						'unlock_label' => '',
-					]
-				);
-			}
-		}
 
 		// Render assignment shortcode.
 		$assignment_shortcode = sprintf(
@@ -791,6 +779,97 @@ class PressPrimer_Assignment_LearnDash {
 
 		// Assignment attached but not yet passed — hide the button.
 		return '';
+	}
+
+	/**
+	 * Lock an assignment while its LearnDash lesson has unfinished topics
+	 *
+	 * Locked only when every lesson the learner can access that uses the
+	 * assignment still has unfinished topics: one open path is enough. Not
+	 * locked for users LearnDash lets bypass course progression, or when the
+	 * learner can't access any course using the assignment, because then it
+	 * reached them another way (a group distribution, a plain page).
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array|null                        $lock       Lock set so far.
+	 * @param PressPrimer_Assignment_Assignment $assignment The assignment.
+	 * @param int                               $user_id    The user.
+	 * @return array|null The lock, or null for none.
+	 */
+	public function filter_submission_lock( $lock, $assignment, $user_id ) {
+		if ( null !== $lock || ! $user_id ) {
+			return $lock;
+		}
+
+		$key = $user_id . ':' . $assignment->id;
+
+		if ( ! array_key_exists( $key, $this->locks ) ) {
+			$this->locks[ $key ] = $this->get_topic_lock( $assignment->id, $user_id );
+		}
+
+		return $this->locks[ $key ];
+	}
+
+	/**
+	 * Work out the topic lock for a user
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $assignment_id Assignment ID.
+	 * @param int $user_id       User ID.
+	 * @return array|null The lock, or null for none.
+	 */
+	private function get_topic_lock( $assignment_id, $user_id ) {
+		$posts = $this->get_learndash_posts_for_assignment( $assignment_id );
+
+		if ( empty( $posts ) || learndash_can_user_bypass( $user_id, 'learndash_course_progression' ) ) {
+			return null;
+		}
+
+		// Locked lesson ID => the course it's taken in.
+		$locked = [];
+
+		foreach ( $posts as $post ) {
+			// Primary and shared-step courses; the IDs are the keys.
+			foreach ( array_keys( learndash_get_courses_for_step( $post->ID, true ) ) as $course_id ) {
+				if ( ! sfwd_lms_has_access( $course_id, $user_id ) ) {
+					continue;
+				}
+
+				// A topic has no topics of its own to finish.
+				if ( 'sfwd-topic' === $post->post_type || $this->are_lesson_topics_complete( $post->ID, $user_id, $course_id ) ) {
+					return null;
+				}
+
+				if ( ! isset( $locked[ $post->ID ] ) ) {
+					$locked[ $post->ID ] = $course_id;
+				}
+			}
+		}
+
+		if ( empty( $locked ) ) {
+			return null;
+		}
+
+		// On the lesson itself a link would lead to the page being viewed.
+		$on_lesson = isset( $locked[ get_queried_object_id() ] );
+		$lesson_id = array_key_first( $locked );
+
+		$message = get_option( 'pressprimer_assignment_learndash_restriction_message', '' );
+		if ( empty( $message ) ) {
+			$message = $on_lesson
+				? __( 'Complete all topics in this lesson to unlock the assignment.', 'pressprimer-assignment' )
+				: __( 'Complete all topics in the lesson to unlock the assignment.', 'pressprimer-assignment' );
+		}
+
+		return [
+			'code'         => 'learndash_topics_incomplete',
+			'title'        => '',
+			'message'      => $message,
+			'unlock_url'   => $on_lesson ? '' : learndash_get_step_permalink( $lesson_id, $locked[ $lesson_id ] ),
+			'unlock_label' => __( 'Go to the lesson', 'pressprimer-assignment' ),
+		];
 	}
 
 	/**
@@ -981,43 +1060,18 @@ class PressPrimer_Assignment_LearnDash {
 	}
 
 	/**
-	 * Check if all topics in a lesson are complete
-	 *
-	 * Returns true if the lesson has no topics (assignment should be accessible).
-	 * Returns false if there are incomplete topics.
+	 * Check if a user has completed all topics in a lesson
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Takes the user and the course.
 	 *
 	 * @param int $lesson_id Lesson ID.
+	 * @param int $user_id   User ID.
+	 * @param int $course_id Course the lesson is taken in.
 	 * @return bool True if all topics are complete or no topics exist.
 	 */
-	private function are_lesson_topics_complete( $lesson_id ) {
-		$user_id = get_current_user_id();
-
-		if ( ! $user_id ) {
-			return false;
-		}
-
-		$course_id = $this->get_course_id_for_post( $lesson_id );
-
-		if ( ! $course_id ) {
-			return true; // Can't determine course, allow access.
-		}
-
-		// Get topics for this lesson.
-		$topics = $this->get_lesson_topics( $lesson_id, $course_id );
-
-		// If no topics, assignment is accessible.
-		if ( empty( $topics ) ) {
-			return true;
-		}
-
-		// Check if each topic is complete.
-		if ( ! function_exists( 'learndash_is_topic_complete' ) ) {
-			return true; // Can't check, allow access.
-		}
-
-		foreach ( $topics as $topic_id ) {
+	private function are_lesson_topics_complete( $lesson_id, $user_id, $course_id ) {
+		foreach ( $this->get_lesson_topics( $lesson_id, $course_id ) as $topic_id ) {
 			if ( ! learndash_is_topic_complete( $user_id, $topic_id, $course_id ) ) {
 				return false;
 			}
