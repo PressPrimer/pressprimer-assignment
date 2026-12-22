@@ -199,7 +199,6 @@ export const useSlotHost = ( form, getValues, markDirty ) => {
 	// { [slot uid]: { [field]: { disabled, hidden, help } } }
 	const [ statesBySlot, setStatesBySlot ] = useState( {} );
 	const slots = useRef( new Map() );
-	const setNames = useRef( new Set() );
 
 	const host = useMemo( () => {
 		const register = ( hooks, fn ) => {
@@ -239,7 +238,6 @@ export const useSlotHost = ( form, getValues, markDirty ) => {
 						return;
 					}
 					form.setFieldValue( name, value );
-					setNames.current.add( name );
 					markChanged();
 				},
 				setFieldState: ( name, state ) => {
@@ -288,19 +286,6 @@ export const useSlotHost = ( form, getValues, markDirty ) => {
 					( { [ def.uid ]: gone, ...states } ) => states
 				);
 			},
-
-			/**
-			 * Get the form values that slots set, which may have no field.
-			 *
-			 * @return {Object} Values by name.
-			 */
-			getSetValues: () =>
-				Object.fromEntries(
-					[ ...setNames.current ].map( ( name ) => [
-						name,
-						form.getFieldValue( name ),
-					] )
-				),
 
 			/**
 			 * Run the validators.

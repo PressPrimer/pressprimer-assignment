@@ -11,22 +11,18 @@
 import dayjs from 'dayjs';
 
 /**
- * Convert stored hours into whole days for the editor fields.
+ * Get the late cutoff fields for a stored cutoff.
  *
- * The 2.2 policy stores durations in hours; the editor works in days.
- * Non-multiples of 24 (legacy data) round up so the stored window is
- * never presented shorter than it is.
+ * Whole days show as days, and anything else as hours, so the form always
+ * shows exactly what's stored.
  *
- * @param {number|string|null} hours Stored hour count.
- * @return {number|null} Whole days, or null when empty.
+ * @param {number|null} hours Stored hours.
+ * @return {Object} Form values.
  */
-const hoursToDays = ( hours ) => {
-	const numeric = parseFloat( hours );
-	if ( isNaN( numeric ) || numeric <= 0 ) {
-		return null;
-	}
-	return Math.ceil( numeric / 24 );
-};
+const getCutoffValues = ( hours ) =>
+	hours % 24
+		? { late_cutoff_value: hours, late_cutoff_unit: 'hours' }
+		: { late_cutoff_value: hours / 24 || 7, late_cutoff_unit: 'days' };
 
 /**
  * Coerce the incoming allowed-file-types value to an array (or null).
@@ -97,11 +93,12 @@ const getNewValues = ( defaults ) => ( {
 	ai_auto_grade: false,
 	due_at: null,
 	late_policy: 'accept',
-	late_penalty_days: 7,
 	late_penalty_percent: 10,
 	late_penalty_basis: 'max_points',
+	late_penalty_cutoff_enabled: true,
 	late_cutoff_enabled: false,
-	late_cutoff_days: 7,
+	late_cutoff_value: 7,
+	late_cutoff_unit: 'days',
 } );
 
 /**
@@ -136,49 +133,38 @@ const getSavedValues = ( assignmentData ) => {
 			? parseFloat( assignmentData.passing_score )
 			: 60,
 		allow_resubmission: allowResub,
-		max_resubmissions: isNaN( maxResub ) ? 1 : maxResub,
+		// Before 3.0, turning resubmission off stored 0, which means
+		// unlimited. Nobody chose that, so turning it back on starts at 1.
+		max_resubmissions: allowResub ? maxResub : maxResub || 1,
 		notification_email: assignmentData.notification_email || '',
 		max_file_size: parseInt( assignmentData.max_file_size, 10 ) || 5242880,
 		max_files: parseInt( assignmentData.max_files, 10 ) || 5,
-		// Fallback list for legacy rows with no saved types —
-		// deliberately excludes pptx (2.2): existing assignments
-		// never gain a new allowed type from an update.
-		allowed_file_types: normalizeFileTypes(
-			assignmentData.allowed_file_types
-		) || [
-			'pdf',
-			'docx',
-			'txt',
-			'rtf',
-			'odt',
-			'jpg',
-			'jpeg',
-			'png',
-			'gif',
-		],
+		// Old assignments may have no list stored. Show the one that uploads
+		// are checked against, so that saving never adds a type.
+		allowed_file_types:
+			normalizeFileTypes( assignmentData.allowed_file_types ) ||
+			assignmentData.allowed_file_types_effective,
 		rubric_enabled: rubricEnabled,
 		ai_auto_grade: aiAutoGrade,
 	};
-
-	// Late policy (2.2): map the stored config into the editor's
-	// day-based fields. The penalty window doubles as the cutoff
-	// ("late by up to X days, deduct Y%, closed after that").
-	const schedule = assignmentData.late_penalty_schedule || null;
-	const cutoffDays = hoursToDays( schedule ? schedule.cutoff_hours : null );
 
 	fieldValues.due_at = assignmentData.due_at
 		? dayjs( assignmentData.due_at )
 		: null;
 	fieldValues.late_policy = assignmentData.late_policy || 'accept';
-	fieldValues.late_penalty_days = cutoffDays || 7;
-	fieldValues.late_penalty_percent =
-		schedule && schedule.penalty_percent !== null
-			? parseFloat( schedule.penalty_percent )
-			: 10;
-	fieldValues.late_penalty_basis =
-		schedule && schedule.basis === 'raw_score' ? 'raw_score' : 'max_points';
-	fieldValues.late_cutoff_enabled = !! cutoffDays;
-	fieldValues.late_cutoff_days = cutoffDays || 7;
+
+	const schedule = assignmentData.late_penalty_schedule;
+
+	if ( schedule ) {
+		const hasCutoff = null !== schedule.cutoff_hours;
+
+		Object.assign( fieldValues, getCutoffValues( schedule.cutoff_hours ), {
+			late_cutoff_enabled: hasCutoff,
+			late_penalty_cutoff_enabled: hasCutoff,
+			late_penalty_percent: schedule.penalty_percent ?? 10,
+			late_penalty_basis: schedule.basis,
+		} );
+	}
 
 	return fieldValues;
 };

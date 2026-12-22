@@ -42,6 +42,7 @@ import {
 import { hasSlot, useVisibleSlots } from '../slots';
 import AddonPanel from './AddonPanel';
 import EditorSlot from './EditorSlot';
+import RubricCheckbox from './RubricCheckbox';
 
 const { Title } = Typography;
 
@@ -51,12 +52,14 @@ const { Title } = Typography;
  * @param {Object}   props                     Component props.
  * @param {Object}   props.form                Ant Design form instance.
  * @param {Object}   props.rubricData          Current rubric criteria data.
+ * @param {boolean}  props.hasSavedRubric      Whether the assignment has a rubric stored.
  * @param {Function} props.onRubricDataChange  Callback when rubric data changes.
  * @param {Function} props.onRubricTotalChange Callback when rubric total points changes.
  */
 const SettingsPanel = ( {
 	form,
 	rubricData,
+	hasSavedRubric,
 	onRubricDataChange,
 	onRubricTotalChange,
 } ) => {
@@ -543,7 +546,7 @@ const SettingsPanel = ( {
 							valuePropName="checked"
 							style={ { marginBottom: rubricEnabled ? 16 : 0 } }
 						>
-							<Checkbox>
+							<RubricCheckbox needsConfirm={ hasSavedRubric }>
 								<Space>
 									<span>
 										{ __(
@@ -565,7 +568,7 @@ const SettingsPanel = ( {
 										/>
 									</Tooltip>
 								</Space>
-							</Checkbox>
+							</RubricCheckbox>
 						</Form.Item>
 
 						{ rubricEnabled && (

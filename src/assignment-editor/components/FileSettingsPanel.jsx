@@ -5,7 +5,7 @@
  * @since 1.0.0
  */
 
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import {
 	Form,
 	InputNumber,
@@ -24,6 +24,8 @@ import {
 	FileOutlined,
 	CloudUploadOutlined,
 } from '@ant-design/icons';
+
+import { useEditorContext } from '../EditorContext';
 
 const { Title, Text } = Typography;
 
@@ -83,8 +85,27 @@ const FILE_SIZE_OPTIONS = [
  * @param {Object} props      Component props.
  * @param {Object} props.form Ant Design form instance.
  */
-// eslint-disable-next-line no-unused-vars
 const FileSettingsPanel = ( { form } ) => {
+	const { markDirty } = useEditorContext();
+
+	// The plugin's settings allow any size, so the list may not have it.
+	const maxFileSize = Form.useWatch( 'max_file_size', form );
+	const sizeOptions =
+		! maxFileSize ||
+		FILE_SIZE_OPTIONS.some( ( { value } ) => value === maxFileSize )
+			? FILE_SIZE_OPTIONS
+			: [
+					...FILE_SIZE_OPTIONS,
+					{
+						value: maxFileSize,
+						label: sprintf(
+							/* translators: %s: number of megabytes */
+							__( '%s MB', 'pressprimer-assignment' ),
+							parseFloat( ( maxFileSize / 1048576 ).toFixed( 2 ) )
+						),
+					},
+			  ].sort( ( a, b ) => a.value - b.value );
+
 	// Fidelity note shown while PowerPoint is among the allowed types.
 	const allowedTypes = Form.useWatch( 'allowed_file_types', form ) || [];
 	const pptxEnabled = allowedTypes.includes( 'pptx' );
@@ -168,6 +189,7 @@ const FileSettingsPanel = ( { form } ) => {
 								'allowed_file_types',
 								allValues
 							);
+							markDirty();
 						} }
 					>
 						{ __( 'Select All', 'pressprimer-assignment' ) }
@@ -176,6 +198,7 @@ const FileSettingsPanel = ( { form } ) => {
 						size="small"
 						onClick={ () => {
 							form.setFieldValue( 'allowed_file_types', [] );
+							markDirty();
 						} }
 					>
 						{ __( 'Deselect All', 'pressprimer-assignment' ) }
@@ -229,7 +252,7 @@ const FileSettingsPanel = ( { form } ) => {
 					name="max_file_size"
 				>
 					<Select
-						options={ FILE_SIZE_OPTIONS }
+						options={ sizeOptions }
 						style={ { width: 150 } }
 						size="small"
 					/>

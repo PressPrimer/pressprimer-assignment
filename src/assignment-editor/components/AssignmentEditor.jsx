@@ -31,6 +31,7 @@ import { EditorProvider } from '../EditorContext';
 import { useDirtyTracker } from '../dirty';
 import { emitDuplicated, emitSaved } from '../events';
 import { getInitialValues } from '../initialValues';
+import { buildPayload, getChanges } from '../payload';
 import { hasSlot, useSlotHost, useVisibleSlots } from '../slots';
 import {
 	getLegacyAfterSave,
@@ -44,6 +45,21 @@ import CategoriesPanel from './CategoriesPanel';
 import EditorSlot from './EditorSlot';
 
 const { Title, Paragraph } = Typography;
+
+/** The fields that aren't on the Settings tab. */
+const FIELD_TABS = {
+	allowed_file_types: 'file-settings',
+	max_file_size: 'file-settings',
+	max_files: 'file-settings',
+	due_at: 'scheduling',
+	late_policy: 'scheduling',
+	late_penalty_percent: 'scheduling',
+	late_penalty_basis: 'scheduling',
+	late_penalty_schedule: 'scheduling',
+	late_cutoff_value: 'scheduling',
+};
+
+const getFieldTab = ( name ) => FIELD_TABS[ name ] || 'settings';
 
 /**
  * Main Assignment Editor Component
@@ -77,6 +93,16 @@ const AssignmentEditor = ( {
 	);
 	const [ initialValues ] = useState( () =>
 		getInitialValues( assignmentData )
+	);
+
+	// What's stored, to compare with when saving. Empty until it's created.
+	const savedPayload = useRef(
+		assignmentData.id
+			? buildPayload( initialValues, selectedCategories )
+			: {}
+	);
+	const [ hasSavedRubric, setHasSavedRubric ] = useState(
+		!! initialValues.rubric_enabled
 	);
 
 	// Every value, with or without a field on screen. The form itself is
@@ -149,20 +175,22 @@ const AssignmentEditor = ( {
 		) {
 			const path = `/ppae/v1/assignments/${ id }/rubric`;
 
-			if ( ! values.rubric_enabled ) {
-				await apiFetch( { path, method: 'DELETE' } ).catch( () => {
-					// Ignore 404 — no rubric to delete.
+			const addFailure = ( error ) =>
+				failures.push( {
+					label: __( 'The rubric', 'pressprimer-assignment' ),
+					error,
 				} );
-			} else if ( rubricData ) {
+
+			if ( values.rubric_enabled && rubricData ) {
 				await apiFetch( {
 					path,
 					method: 'POST',
-					data: { criteria: rubricData },
-				} ).catch( ( error ) =>
-					failures.push( {
-						label: __( 'The rubric', 'pressprimer-assignment' ),
-						error,
-					} )
+					data: { criteria: rubricData.criteria },
+				} ).then( () => setHasSavedRubric( true ), addFailure );
+			} else if ( ! values.rubric_enabled && hasSavedRubric ) {
+				await apiFetch( { path, method: 'DELETE' } ).then(
+					() => setHasSavedRubric( false ),
+					addFailure
 				);
 			}
 		}
@@ -180,18 +208,17 @@ const AssignmentEditor = ( {
 
 	/**
 	 * Handle form submission.
-	 *
-	 * @param {Object} formValues Form values.
 	 */
-	const handleSubmit = async ( formValues ) => {
+	const handleSubmit = async () => {
 		// Set once the assignment is stored: from then on, nothing may
 		// report that it wasn't saved.
 		let saved = null;
+		let payload;
 		const assignmentId = currentId;
 		const isCreate = ! assignmentId;
 
-		// Slots can set values that have no field on screen.
-		const values = { ...formValues, ...slotHost.getSetValues() };
+		// Not only the fields on screen: slots can set values without one.
+		const values = getValues();
 
 		try {
 			setSaving( true );
@@ -199,7 +226,7 @@ const AssignmentEditor = ( {
 			const problems = await slotHost.validate( {
 				entityId: assignmentId,
 				isNew: isCreate,
-				values: getValues(),
+				values,
 			} );
 
 			if ( problems.length ) {
@@ -210,59 +237,10 @@ const AssignmentEditor = ( {
 				return;
 			}
 
-			// Prepare payload — exclude rubric_enabled (managed by Educator
-			// endpoints) and the late-policy helper fields (collapsed into
-			// one structured config object below).
-			const {
-				rubric_enabled: rubricEnabled,
-				late_penalty_days: latePenaltyDays,
-				late_penalty_percent: latePenaltyPercent,
-				late_penalty_basis: latePenaltyBasis,
-				late_cutoff_enabled: lateCutoffEnabled,
-				late_cutoff_days: lateCutoffDays,
-				...rest
-			} = values;
+			payload = buildPayload( values, selectedCategories );
 
-			const payload = {
-				...rest,
-				due_at: values.due_at
-					? values.due_at.format( 'YYYY-MM-DD HH:mm:ss' )
-					: null,
-				late_policy: values.late_policy || 'accept',
-				allow_resubmission: values.allow_resubmission ? 1 : 0,
-				max_resubmissions: values.allow_resubmission
-					? values.max_resubmissions
-					: 0,
-				categories: selectedCategories,
-			};
-
-			// The auto-grade checkbox only renders when School has a
-			// configured AI provider. Send it only when it was on screen,
-			// so saving without it never switches auto-grade off.
-			if ( undefined !== values.ai_auto_grade ) {
-				payload.ai_auto_grade = values.ai_auto_grade ? 1 : 0;
-			}
-
-			// The config is sent for the penalty policy ("late by up to X
-			// days, deduct Y%, closed after X") and for accept (optional
-			// cutoff only, or null to clear it); 'reject' leaves any
-			// stored config untouched so switching back restores it.
-			if ( values.late_policy === 'penalty' ) {
-				payload.late_penalty_schedule = latePenaltyDays
-					? {
-							cutoff_hours: latePenaltyDays * 24,
-							penalty_percent: latePenaltyPercent,
-							basis: latePenaltyBasis || 'max_points',
-					  }
-					: null;
-			} else if ( values.late_policy === 'accept' ) {
-				payload.late_penalty_schedule =
-					lateCutoffEnabled && lateCutoffDays
-						? { cutoff_hours: lateCutoffDays * 24 }
-						: null;
-			}
-
-			// Submit via REST API.
+			// Submit via REST API. A new assignment has nothing saved, so it
+			// sends everything.
 			const endpoint = assignmentId
 				? `/ppa/v1/assignments/${ assignmentId }`
 				: '/ppa/v1/assignments';
@@ -272,13 +250,16 @@ const AssignmentEditor = ( {
 			saved = await apiFetch( {
 				path: endpoint,
 				method,
-				data: payload,
+				data: getChanges( savedPayload.current, payload ),
 			} );
 		} catch ( error ) {
 			message.error(
 				error.message ||
 					__( 'Failed to save assignment.', 'pressprimer-assignment' )
 			);
+			if ( error.data?.field ) {
+				setActiveTab( getFieldTab( error.data.field ) );
+			}
 			return;
 		} finally {
 			// Keep the form covered while add-ons save.
@@ -288,6 +269,13 @@ const AssignmentEditor = ( {
 		}
 
 		const savedId = assignmentId || saved.id;
+
+		// Keep what this save left alone, such as a rejected late policy's
+		// settings.
+		savedPayload.current = {
+			...savedPayload.current,
+			...JSON.parse( JSON.stringify( payload ) ),
+		};
 
 		// Later saves must update this assignment, not create another.
 		if ( isCreate ) {
@@ -301,7 +289,7 @@ const AssignmentEditor = ( {
 			...( await slotHost.afterSave( {
 				entityId: savedId,
 				isNew: isCreate,
-				values: getValues(),
+				values,
 				response: saved,
 			} ) ),
 		];
@@ -358,31 +346,7 @@ const AssignmentEditor = ( {
 			)
 		);
 
-		// Fields that live on the settings tab.
-		const settingsFields = [
-			'title',
-			'description',
-			'instructions',
-			'grading_guidelines',
-			'status',
-			'theme',
-			'submission_type',
-			'max_points',
-			'passing_score',
-			'allow_resubmission',
-			'max_resubmissions',
-			'notification_email',
-			'rubric_enabled',
-			'ai_auto_grade',
-		];
-
-		const firstFieldName = errorFields[ 0 ].name[ 0 ];
-
-		if ( settingsFields.includes( firstFieldName ) ) {
-			setActiveTab( 'settings' );
-		} else {
-			setActiveTab( 'file-settings' );
-		}
+		setActiveTab( getFieldTab( errorFields[ 0 ].name[ 0 ] ) );
 	};
 
 	/**
@@ -485,7 +449,12 @@ const AssignmentEditor = ( {
 				<SettingsPanel
 					form={ form }
 					rubricData={ rubricData }
-					onRubricDataChange={ setRubricData }
+					hasSavedRubric={ hasSavedRubric }
+					onRubricDataChange={ ( criteria ) =>
+						// As Educator's editor takes it back, if the box is
+						// turned off and on again.
+						setRubricData( { criteria } )
+					}
 					onRubricTotalChange={ ( total ) => {
 						// Sync assignment max_points to rubric total when rubric is enabled.
 						if ( total > 0 ) {
@@ -498,15 +467,14 @@ const AssignmentEditor = ( {
 		{
 			key: 'file-settings',
 			label: __( 'File Settings', 'pressprimer-assignment' ),
+			// So that an error in one of its fields can be shown.
+			forceRender: true,
 			children: <FileSettingsPanel form={ form } />,
 		},
 		{
 			key: 'scheduling',
 			label: __( 'Scheduling', 'pressprimer-assignment' ),
-			// forceRender: the due date and late policy fields must be
-			// registered with the form even when this tab is never opened —
-			// otherwise saving would submit undefined for them and wipe the
-			// stored values.
+			// So that an error in one of its fields can be shown.
 			forceRender: true,
 			children: <SchedulingPanel form={ form } />,
 		},

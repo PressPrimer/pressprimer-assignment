@@ -35,6 +35,104 @@ import { useEditorContext } from '../EditorContext';
 const { Title, Text } = Typography;
 
 /**
+ * When late submissions stop being accepted.
+ *
+ * @param {Object} props      Component props.
+ * @param {Object} props.form Ant Design form instance.
+ * @param {string} props.name The checkbox's field. Each policy has its own.
+ * @return {JSX.Element} Rendered row.
+ */
+const CutoffRow = ( { form, name } ) => {
+	const enabled = Form.useWatch( name, form );
+
+	return (
+		<>
+			<Space align="center" wrap className="ppa-late-policy-row">
+				<Form.Item
+					name={ name }
+					valuePropName="checked"
+					style={ { marginBottom: 0 } }
+				>
+					<Checkbox>
+						{ __(
+							'Stop accepting submissions after',
+							'pressprimer-assignment'
+						) }
+					</Checkbox>
+				</Form.Item>
+				<Form.Item
+					name="late_cutoff_value"
+					style={ { marginBottom: 0 } }
+					dependencies={ [ name ] }
+					rules={ [
+						( { getFieldValue } ) => ( {
+							validator: ( _, value ) =>
+								value > 0 || ! getFieldValue( name )
+									? Promise.resolve()
+									: Promise.reject(
+											new Error(
+												__(
+													'Enter when submissions stop being accepted.',
+													'pressprimer-assignment'
+												)
+											)
+									  ),
+						} ),
+					] }
+				>
+					<InputNumber
+						min={ 0 }
+						style={ { width: 90 } }
+						disabled={ ! enabled }
+						aria-label={ __(
+							'Time after the due date',
+							'pressprimer-assignment'
+						) }
+					/>
+				</Form.Item>
+				<Form.Item
+					name="late_cutoff_unit"
+					style={ { marginBottom: 0 } }
+				>
+					<Select
+						style={ { width: 100 } }
+						disabled={ ! enabled }
+						aria-label={ __(
+							'Unit of time',
+							'pressprimer-assignment'
+						) }
+						options={ [
+							{
+								value: 'hours',
+								label: __( 'hours', 'pressprimer-assignment' ),
+							},
+							{
+								value: 'days',
+								label: __( 'days', 'pressprimer-assignment' ),
+							},
+						] }
+					/>
+				</Form.Item>
+				<Text type="secondary">
+					{ __( 'past the due date', 'pressprimer-assignment' ) }
+				</Text>
+			</Space>
+			{ ! enabled && (
+				<Text
+					type="secondary"
+					style={ { display: 'block', marginTop: 4, fontSize: 12 } }
+				>
+					{ __(
+						'No cutoff: submissions are accepted however late they are.',
+						'pressprimer-assignment'
+					) }
+				</Text>
+			) }
+		</>
+	);
+};
+
+/**
  * Due Date & Late Policy card.
  *
  * @param {Object} props      Component props.
@@ -44,7 +142,7 @@ const { Title, Text } = Typography;
 const LatePolicyCard = ( { form } ) => {
 	const dueAt = Form.useWatch( 'due_at', form );
 	const latePolicy = Form.useWatch( 'late_policy', form );
-	const cutoffEnabled = Form.useWatch( 'late_cutoff_enabled', form );
+	const acceptCutoff = Form.useWatch( 'late_cutoff_enabled', form );
 
 	const { timezoneString, siteNow } = useEditorContext().site;
 
@@ -149,7 +247,7 @@ const LatePolicyCard = ( { form } ) => {
 
 			{ ! dueAt &&
 				( latePolicy !== 'accept' ||
-					( latePolicy === 'accept' && cutoffEnabled ) ) && (
+					( latePolicy === 'accept' && acceptCutoff ) ) && (
 					<Alert
 						type="info"
 						showIcon
@@ -162,65 +260,7 @@ const LatePolicyCard = ( { form } ) => {
 				) }
 
 			{ latePolicy === 'accept' && (
-				<Space align="center" wrap className="ppa-late-policy-row">
-					<Form.Item
-						name="late_cutoff_enabled"
-						valuePropName="checked"
-						style={ { marginBottom: 0 } }
-					>
-						<Checkbox>
-							{ __(
-								'Stop accepting submissions after',
-								'pressprimer-assignment'
-							) }
-						</Checkbox>
-					</Form.Item>
-					<Form.Item
-						name="late_cutoff_days"
-						style={ { marginBottom: 0 } }
-						rules={ [
-							{
-								validator() {
-									if (
-										! form.getFieldValue(
-											'late_cutoff_enabled'
-										)
-									) {
-										return Promise.resolve();
-									}
-									const days =
-										form.getFieldValue(
-											'late_cutoff_days'
-										);
-									if ( ! days || days < 1 ) {
-										return Promise.reject(
-											new Error(
-												__(
-													'Enter when submissions stop being accepted.',
-													'pressprimer-assignment'
-												)
-											)
-										);
-									}
-									return Promise.resolve();
-								},
-							},
-						] }
-					>
-						<InputNumber
-							min={ 1 }
-							precision={ 0 }
-							style={ { width: 90 } }
-							disabled={ ! cutoffEnabled }
-						/>
-					</Form.Item>
-					<Text type="secondary">
-						{ __(
-							'days past the due date',
-							'pressprimer-assignment'
-						) }
-					</Text>
-				</Space>
+				<CutoffRow form={ form } name="late_cutoff_enabled" />
 			) }
 
 			{ latePolicy === 'penalty' && (
@@ -228,31 +268,9 @@ const LatePolicyCard = ( { form } ) => {
 					<Space align="center" wrap className="ppa-late-policy-row">
 						<Text type="secondary">
 							{ __(
-								'If late by up to',
+								'If late, deduct',
 								'pressprimer-assignment'
 							) }
-						</Text>
-						<Form.Item
-							name="late_penalty_days"
-							style={ { marginBottom: 0 } }
-							rules={ [
-								{
-									required: true,
-									message: __(
-										'Enter a number of days.',
-										'pressprimer-assignment'
-									),
-								},
-							] }
-						>
-							<InputNumber
-								min={ 1 }
-								precision={ 0 }
-								style={ { width: 90 } }
-							/>
-						</Form.Item>
-						<Text type="secondary">
-							{ __( 'days, deduct', 'pressprimer-assignment' ) }
 						</Text>
 						<Form.Item
 							name="late_penalty_percent"
@@ -276,19 +294,12 @@ const LatePolicyCard = ( { form } ) => {
 						</Form.Item>
 					</Space>
 
-					<Text
-						type="secondary"
-						style={ {
-							display: 'block',
-							marginTop: 8,
-							fontSize: 12,
-						} }
-					>
-						{ __(
-							'Submissions are no longer accepted after that.',
-							'pressprimer-assignment'
-						) }
-					</Text>
+					<div style={ { marginTop: 8 } }>
+						<CutoffRow
+							form={ form }
+							name="late_penalty_cutoff_enabled"
+						/>
+					</div>
 
 					<Form.Item
 						label={ __(

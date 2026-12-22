@@ -145,7 +145,7 @@ const GeneralTab = ( {
 						<InputNumber
 							min={ 1 }
 							max={ 100 }
-							value={ settings.default_max_file_size ?? 10 }
+							value={ settings.default_max_file_size ?? 5 }
 							onChange={ ( value ) =>
 								updateSetting( 'default_max_file_size', value )
 							}
