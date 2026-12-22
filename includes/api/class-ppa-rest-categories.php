@@ -368,6 +368,18 @@ class PressPrimer_Assignment_REST_Categories {
 
 		$data = $this->sanitize_category_data( $request );
 
+		// A name, once sent, can't be emptied (create requires one too).
+		if ( isset( $data['name'] ) && '' === trim( $data['name'] ) ) {
+			return new WP_Error(
+				'pressprimer_assignment_missing_name',
+				__( 'Category name is required.', 'pressprimer-assignment' ),
+				[
+					'status' => 400,
+					'field'  => 'name',
+				]
+			);
+		}
+
 		// Update category properties.
 		if ( isset( $data['name'] ) ) {
 			$category->name = $data['name'];

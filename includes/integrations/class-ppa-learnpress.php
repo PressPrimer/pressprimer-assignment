@@ -461,10 +461,15 @@ class PressPrimer_Assignment_LearnPress {
 
 		// Save assignment ID.
 		$assignment_id = isset( $_POST['pressprimer_assignment_id'] ) ? absint( wp_unslash( $_POST['pressprimer_assignment_id'] ) ) : 0;
-		if ( $assignment_id ) {
-			update_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID, $assignment_id );
-		} else {
-			delete_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID );
+		$current_id    = absint( get_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID, true ) );
+
+		// Teachers link only their own assignments; an existing link stays.
+		if ( PressPrimer_Assignment_Access_Service::can_link_assignment( $assignment_id, $current_id, get_current_user_id() ) ) {
+			if ( $assignment_id ) {
+				update_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID, $assignment_id );
+			} else {
+				delete_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID );
+			}
 		}
 
 		// Save require pass setting.
@@ -1149,23 +1154,11 @@ class PressPrimer_Assignment_LearnPress {
 	 * @return WP_REST_Response Response object.
 	 */
 	public function rest_search_assignments( $request ) {
-		global $wpdb;
-
-		$table  = $wpdb->prefix . 'ppa_assignments';
 		$recent = $request->get_param( 'recent' );
 
 		if ( $recent ) {
-			if ( current_user_can( 'manage_options' ) ) {
-				// Admins see all published assignments.
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- REST search results, not suitable for caching.
-				$assignments = $wpdb->get_results(
-					"SELECT id, title FROM {$table} WHERE status = 'published' ORDER BY id DESC LIMIT 50" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is safe (wpdb prefix + constant).
-				);
-			} else {
-				$user_id = get_current_user_id();
-				// Own assignments, or all for manage_all users (access rule).
-				$assignments = PressPrimer_Assignment_Assignment::find_for_lms_picker( $user_id );
-			}
+			// Own assignments, or all for manage_all users (access rule).
+			$assignments = PressPrimer_Assignment_Assignment::find_for_lms_picker( get_current_user_id() );
 
 			return new WP_REST_Response(
 				[

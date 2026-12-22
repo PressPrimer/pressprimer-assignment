@@ -106,6 +106,31 @@ class PressPrimer_Assignment_Access_Service {
 	}
 
 	/**
+	 * Check whether a user may link an assignment to an LMS lesson or topic.
+	 *
+	 * The caller has already checked that the user may edit the lesson.
+	 * Unlinking (0) and keeping the assignment already linked are always
+	 * allowed; linking a different one needs can_edit_assignment(), so a
+	 * teacher links only their own assignments.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $assignment_id The assignment being saved; 0 unlinks.
+	 * @param int $current_id    The assignment linked now; 0 for none.
+	 * @param int $user_id       User ID.
+	 * @return bool True when the save may go ahead.
+	 */
+	public static function can_link_assignment( $assignment_id, $current_id, $user_id ) {
+		$assignment_id = absint( $assignment_id );
+
+		if ( 0 === $assignment_id || absint( $current_id ) === $assignment_id ) {
+			return true;
+		}
+
+		return self::can_edit_assignment( $assignment_id, $user_id );
+	}
+
+	/**
 	 * Check whether a user may view an assignment.
 	 *
 	 * Viewing covers reading the assignment and grading its submissions

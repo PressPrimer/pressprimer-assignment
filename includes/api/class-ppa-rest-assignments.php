@@ -433,6 +433,11 @@ class PressPrimer_Assignment_REST_Assignments {
 			return $data;
 		}
 
+		// A new assignment needs a title (an empty one is refused while sanitizing).
+		if ( ! isset( $data['title'] ) ) {
+			return $this->invalid_field( 'title', __( 'The title can\'t be empty.', 'pressprimer-assignment' ) );
+		}
+
 		$categories = $request->get_param( 'categories' );
 		if ( is_array( $categories ) ) {
 			$valid = PressPrimer_Assignment_Assignment::validate_category_ids( array_map( 'absint', $categories ) );
@@ -789,16 +794,30 @@ class PressPrimer_Assignment_REST_Assignments {
 			$data['passing_score'] = floatval( $request->get_param( 'passing_score' ) );
 		}
 
+		// File and resubmission limits: the model's ranges, checked on
+		// update as well as create.
 		if ( null !== $request->get_param( 'max_file_size' ) ) {
 			$data['max_file_size'] = absint( $request->get_param( 'max_file_size' ) );
+
+			if ( $data['max_file_size'] < 1024 || $data['max_file_size'] > 104857600 ) {
+				return $this->invalid_field( 'max_file_size', __( 'Max file size must be between 1 KB and 100 MB.', 'pressprimer-assignment' ) );
+			}
 		}
 
 		if ( null !== $request->get_param( 'max_files' ) ) {
 			$data['max_files'] = absint( $request->get_param( 'max_files' ) );
+
+			if ( $data['max_files'] < 1 || $data['max_files'] > 50 ) {
+				return $this->invalid_field( 'max_files', __( 'Max files must be between 1 and 50.', 'pressprimer-assignment' ) );
+			}
 		}
 
 		if ( null !== $request->get_param( 'max_resubmissions' ) ) {
 			$data['max_resubmissions'] = absint( $request->get_param( 'max_resubmissions' ) );
+
+			if ( $data['max_resubmissions'] > 100 ) {
+				return $this->invalid_field( 'max_resubmissions', __( 'Max resubmissions must be between 0 and 100.', 'pressprimer-assignment' ) );
+			}
 		}
 
 		// Boolean fields stored as integer.
@@ -876,7 +895,10 @@ class PressPrimer_Assignment_REST_Assignments {
 					return new WP_Error(
 						'pressprimer_assignment_invalid_due_at',
 						__( 'Invalid due date format.', 'pressprimer-assignment' ),
-						[ 'status' => 400 ]
+						[
+							'status' => 400,
+							'field'  => 'due_at',
+						]
 					);
 				}
 
@@ -891,7 +913,10 @@ class PressPrimer_Assignment_REST_Assignments {
 				return new WP_Error(
 					'pressprimer_assignment_invalid_late_policy',
 					__( 'Invalid late policy. Must be accept, penalty, or reject.', 'pressprimer-assignment' ),
-					[ 'status' => 400 ]
+					[
+						'status' => 400,
+						'field'  => 'late_policy',
+					]
 				);
 			}
 			$data['late_policy'] = $late_policy;
@@ -992,7 +1017,10 @@ class PressPrimer_Assignment_REST_Assignments {
 			return new WP_Error(
 				'pressprimer_assignment_invalid_schedule',
 				__( 'The late policy settings are not valid.', 'pressprimer-assignment' ),
-				[ 'status' => 400 ]
+				[
+					'status' => 400,
+					'field'  => 'late_penalty_schedule',
+				]
 			);
 		}
 
@@ -1005,7 +1033,10 @@ class PressPrimer_Assignment_REST_Assignments {
 				return new WP_Error(
 					'pressprimer_assignment_invalid_schedule',
 					__( 'The late penalty must be between 0 and 100 percent.', 'pressprimer-assignment' ),
-					[ 'status' => 400 ]
+					[
+						'status' => 400,
+						'field'  => 'late_penalty_schedule',
+					]
 				);
 			}
 			$penalty = round( (float) $penalty_raw, 2 );
@@ -1020,7 +1051,10 @@ class PressPrimer_Assignment_REST_Assignments {
 				return new WP_Error(
 					'pressprimer_assignment_invalid_schedule',
 					__( 'The cutoff must be a number of hours greater than zero.', 'pressprimer-assignment' ),
-					[ 'status' => 400 ]
+					[
+						'status' => 400,
+						'field'  => 'late_penalty_schedule',
+					]
 				);
 			}
 			$cutoff = round( (float) $cutoff_raw, 2 );
@@ -1030,7 +1064,10 @@ class PressPrimer_Assignment_REST_Assignments {
 			return new WP_Error(
 				'pressprimer_assignment_invalid_schedule',
 				__( 'The late policy needs a penalty, a cutoff, or both.', 'pressprimer-assignment' ),
-				[ 'status' => 400 ]
+				[
+					'status' => 400,
+					'field'  => 'late_penalty_schedule',
+				]
 			);
 		}
 

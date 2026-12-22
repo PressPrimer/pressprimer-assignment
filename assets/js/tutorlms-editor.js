@@ -53,8 +53,23 @@
 							} );
 						}
 					} )
-					.catch( () => {
-						// Assignment might not exist.
+					.catch( ( error ) => {
+						// Linked by someone else (an administrator, say): the
+						// link stays, so show it even though its title is hidden.
+						if (
+							error &&
+							error.data &&
+							403 === error.data.status
+						) {
+							setSelectedAssignment( {
+								id: assignmentId,
+								title: __(
+									"Someone else's assignment",
+									'pressprimer-assignment'
+								),
+							} );
+						}
+						// Otherwise the assignment might not exist.
 					} );
 			}
 		}, [ assignmentId ] ); // eslint-disable-line react-hooks/exhaustive-deps

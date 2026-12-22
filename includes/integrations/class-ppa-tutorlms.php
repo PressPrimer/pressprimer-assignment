@@ -83,6 +83,11 @@ class PressPrimer_Assignment_TutorLMS {
 
 		// Gutenberg support.
 		add_action( 'init', [ $this, 'register_meta_fields' ] );
+
+		// Block editor saves: refuse a link to someone else's assignment before anything is written.
+		foreach ( $this->supported_post_types as $post_type ) {
+			add_filter( "rest_pre_insert_{$post_type}", [ $this, 'check_rest_assignment_link' ], 10, 2 );
+		}
 		add_action( 'enqueue_block_editor_assets', [ $this, 'enqueue_block_editor_assets' ] );
 
 		// Course builder support.
@@ -442,10 +447,15 @@ class PressPrimer_Assignment_TutorLMS {
 
 		// Save assignment ID.
 		$assignment_id = isset( $_POST['pressprimer_assignment_id'] ) ? absint( wp_unslash( $_POST['pressprimer_assignment_id'] ) ) : 0;
-		if ( $assignment_id ) {
-			update_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID, $assignment_id );
-		} else {
-			delete_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID );
+		$current_id    = absint( get_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID, true ) );
+
+		// Teachers link only their own assignments; an existing link stays.
+		if ( PressPrimer_Assignment_Access_Service::can_link_assignment( $assignment_id, $current_id, get_current_user_id() ) ) {
+			if ( $assignment_id ) {
+				update_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID, $assignment_id );
+			} else {
+				delete_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID );
+			}
 		}
 
 		// Save require pass setting.
@@ -486,6 +496,46 @@ class PressPrimer_Assignment_TutorLMS {
 				]
 			);
 		}
+	}
+
+	/**
+	 * Refuse a block editor save that links someone else's assignment
+	 *
+	 * Runs before the post, its meta or its REST fields are written, so a
+	 * refused link changes nothing. The block editor sends the link as
+	 * registered meta.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param stdClass|WP_Error $prepared_post The post about to be saved.
+	 * @param WP_REST_Request   $request       The request.
+	 * @return stdClass|WP_Error The post, or an error when the link isn't allowed.
+	 */
+	public function check_rest_assignment_link( $prepared_post, $request ) {
+		if ( is_wp_error( $prepared_post ) ) {
+			return $prepared_post;
+		}
+
+		$requested = [];
+		$meta      = $request->get_param( 'meta' );
+
+		if ( is_array( $meta ) && array_key_exists( self::META_KEY_ASSIGNMENT_ID, $meta ) ) {
+			$requested[] = absint( $meta[ self::META_KEY_ASSIGNMENT_ID ] );
+		}
+
+		$current_id = empty( $prepared_post->ID ) ? 0 : absint( get_post_meta( $prepared_post->ID, self::META_KEY_ASSIGNMENT_ID, true ) );
+
+		foreach ( $requested as $assignment_id ) {
+			if ( ! PressPrimer_Assignment_Access_Service::can_link_assignment( $assignment_id, $current_id, get_current_user_id() ) ) {
+				return new WP_Error(
+					'ppa_cannot_link_assignment',
+					__( 'You can\'t attach this assignment.', 'pressprimer-assignment' ),
+					[ 'status' => 403 ]
+				);
+			}
+		}
+
+		return $prepared_post;
 	}
 
 	/**
@@ -1287,23 +1337,11 @@ class PressPrimer_Assignment_TutorLMS {
 	 * @return WP_REST_Response Response object.
 	 */
 	public function rest_search_assignments( $request ) {
-		global $wpdb;
-
-		$table  = $wpdb->prefix . 'ppa_assignments';
 		$recent = $request->get_param( 'recent' );
 
 		if ( $recent ) {
-			if ( current_user_can( 'manage_options' ) ) {
-				// Admins see all published assignments.
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- REST search results, not suitable for caching.
-				$assignments = $wpdb->get_results(
-					"SELECT id, title FROM {$table} WHERE status = 'published' ORDER BY id DESC LIMIT 50" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is safe (wpdb prefix + constant).
-				);
-			} else {
-				$user_id = get_current_user_id();
-				// Own assignments, or all for manage_all users (access rule).
-				$assignments = PressPrimer_Assignment_Assignment::find_for_lms_picker( $user_id );
-			}
+			// Own assignments, or all for manage_all users (access rule).
+			$assignments = PressPrimer_Assignment_Assignment::find_for_lms_picker( get_current_user_id() );
 
 			return new WP_REST_Response(
 				[
@@ -1442,8 +1480,9 @@ class PressPrimer_Assignment_TutorLMS {
 				);
 			}
 
-			// Only the assignment's author (or a manage_all user) may attach it.
-			if ( ! PressPrimer_Assignment_Access_Service::can_edit_assignment( $assignment, get_current_user_id() ) ) {
+			// Only the assignment's author (or a manage_all user) may attach it; an existing link stays.
+			$current_id = absint( get_post_meta( $lesson_id, self::META_KEY_ASSIGNMENT_ID, true ) );
+			if ( ! PressPrimer_Assignment_Access_Service::can_link_assignment( $assignment_id, $current_id, get_current_user_id() ) ) {
 				return new WP_REST_Response(
 					[
 						'success' => false,

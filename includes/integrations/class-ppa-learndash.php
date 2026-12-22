@@ -78,6 +78,11 @@ class PressPrimer_Assignment_LearnDash {
 		add_action( 'rest_api_init', [ $this, 'register_meta_fields' ] );
 		add_action( 'enqueue_block_editor_assets', [ $this, 'enqueue_block_editor_assets' ] );
 
+		// Block editor saves: refuse a link to someone else's assignment before anything is written.
+		foreach ( $this->supported_post_types as $post_type ) {
+			add_filter( "rest_pre_insert_{$post_type}", [ $this, 'check_rest_assignment_link' ], 10, 2 );
+		}
+
 		// Frontend hooks.
 		add_filter( 'the_content', [ $this, 'maybe_display_assignment' ], 20 );
 		add_filter( 'learndash_template_after_include_html', [ $this, 'append_assignment_to_modern_tabs' ], 10, 3 );
@@ -420,11 +425,15 @@ class PressPrimer_Assignment_LearnDash {
 
 		// Save assignment ID.
 		$assignment_id = isset( $_POST['pressprimer_assignment_id'] ) ? absint( wp_unslash( $_POST['pressprimer_assignment_id'] ) ) : 0;
+		$current_id    = absint( get_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID, true ) );
 
-		if ( $assignment_id ) {
-			update_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID, $assignment_id );
-		} else {
-			delete_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID );
+		// Teachers link only their own assignments; an existing link stays.
+		if ( PressPrimer_Assignment_Access_Service::can_link_assignment( $assignment_id, $current_id, get_current_user_id() ) ) {
+			if ( $assignment_id ) {
+				update_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID, $assignment_id );
+			} else {
+				delete_post_meta( $post_id, self::META_KEY_ASSIGNMENT_ID );
+			}
 		}
 	}
 
@@ -470,6 +479,17 @@ class PressPrimer_Assignment_LearnDash {
 							);
 						}
 						$value = absint( $value );
+
+						// Teachers link only their own assignments; an existing link stays.
+						$current_id = absint( get_post_meta( $post->ID, self::META_KEY_ASSIGNMENT_ID, true ) );
+						if ( ! PressPrimer_Assignment_Access_Service::can_link_assignment( $value, $current_id, get_current_user_id() ) ) {
+							return new WP_Error(
+								'ppa_cannot_link_assignment',
+								__( 'You can\'t attach this assignment.', 'pressprimer-assignment' ),
+								[ 'status' => 403 ]
+							);
+						}
+
 						if ( $value > 0 ) {
 							update_post_meta( $post->ID, self::META_KEY_ASSIGNMENT_ID, $value );
 						} else {
@@ -485,6 +505,50 @@ class PressPrimer_Assignment_LearnDash {
 				]
 			);
 		}
+	}
+
+	/**
+	 * Refuse a block editor save that links someone else's assignment
+	 *
+	 * Runs before the post, its meta or its REST fields are written, so a
+	 * refused link changes nothing. Checks both ways the editor sends the
+	 * link: the registered meta and the `pressprimer_assignment_id` field.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param stdClass|WP_Error $prepared_post The post about to be saved.
+	 * @param WP_REST_Request   $request       The request.
+	 * @return stdClass|WP_Error The post, or an error when the link isn't allowed.
+	 */
+	public function check_rest_assignment_link( $prepared_post, $request ) {
+		if ( is_wp_error( $prepared_post ) ) {
+			return $prepared_post;
+		}
+
+		$requested = [];
+		$meta      = $request->get_param( 'meta' );
+
+		if ( is_array( $meta ) && array_key_exists( self::META_KEY_ASSIGNMENT_ID, $meta ) ) {
+			$requested[] = absint( $meta[ self::META_KEY_ASSIGNMENT_ID ] );
+		}
+
+		if ( null !== $request->get_param( 'pressprimer_assignment_id' ) ) {
+			$requested[] = absint( $request->get_param( 'pressprimer_assignment_id' ) );
+		}
+
+		$current_id = empty( $prepared_post->ID ) ? 0 : absint( get_post_meta( $prepared_post->ID, self::META_KEY_ASSIGNMENT_ID, true ) );
+
+		foreach ( $requested as $assignment_id ) {
+			if ( ! PressPrimer_Assignment_Access_Service::can_link_assignment( $assignment_id, $current_id, get_current_user_id() ) ) {
+				return new WP_Error(
+					'ppa_cannot_link_assignment',
+					__( 'You can\'t attach this assignment.', 'pressprimer-assignment' ),
+					[ 'status' => 403 ]
+				);
+			}
+		}
+
+		return $prepared_post;
 	}
 
 	/**
@@ -1165,9 +1229,6 @@ class PressPrimer_Assignment_LearnDash {
 	 * @return WP_REST_Response Response object.
 	 */
 	public function rest_search_assignments( $request ) {
-		global $wpdb;
-
-		$table  = $wpdb->prefix . 'ppa_assignments';
 		$recent = $request->get_param( 'recent' );
 
 		if ( $recent ) {
