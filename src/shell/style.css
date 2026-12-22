@@ -1,7 +1,654 @@
 /**
- * Dashboard styles. Layout and theming are added in Prompt 3.3.
+ * Dashboard styles
+ *
+ * The app's own rules sit under .ppa-shell-app, so they can't reach an
+ * assignment form that PHP rendered in the dashboard's place. Two classes also
+ * outrank themes' rules for bare buttons and lists. Ant Design rules sit under
+ * .ppa-shell, because its popups open there, outside the app.
  */
 
+/* Tokens: the default theme's values, for when its stylesheet doesn't load.
+   The site's theme and appearance settings load after this and replace them. */
+
 .ppa-shell {
+	--ppa-primary: #0073aa;
+	--ppa-primary-hover: #005a87;
+	--ppa-primary-light: #e5f3fa;
+	--ppa-success: #00a32a;
+	--ppa-error: #d63638;
+	--ppa-warning: #dba617;
+	--ppa-background: #fff;
+	--ppa-background-gray: #f6f7f7;
+	--ppa-background-hover: #f0f0f1;
+	--ppa-text: #1d2327;
+	--ppa-text-secondary: #50575e;
+	--ppa-text-inverse: #fff;
+	--ppa-border: #c3c4c7;
+	--ppa-border-light: #dcdcde;
+	--ppa-space-xs: 0.25rem;
+	--ppa-space-sm: 0.5rem;
+	--ppa-space-md: 1rem;
+	--ppa-space-lg: 1.5rem;
+	--ppa-space-xl: 2rem;
+	--ppa-space-2xl: 3rem;
+	--ppa-radius-md: 6px;
+	--ppa-radius-lg: 8px;
+	--ppa-font-sans: -apple-system, "Segoe UI", "Roboto", "Helvetica Neue", sans-serif;
+	--ppa-font-size-xs: 0.75rem;
+	--ppa-font-size-sm: 0.875rem;
+	--ppa-font-size-base: 1rem;
+	--ppa-font-size-lg: 1.125rem;
+	--ppa-font-size-2xl: 1.5rem;
+	--ppa-line-height: 1.5;
+	--ppa-transition: 0.2s ease;
+
+	position: relative;
+	box-sizing: border-box;
 	min-height: 200px;
+	font-family: var(--ppa-font-sans);
+}
+
+/* Layout ----------------------------------------------------------------- */
+
+/* The layout follows the dashboard's own width, not the window's, so a theme's
+   narrow column gets the narrow layout. Screens can query ppa-shell too. */
+.ppa-shell-app {
+	container: ppa-shell / inline-size;
+	color: var(--ppa-text);
+	font-size: var(--ppa-font-size-base);
+	line-height: var(--ppa-line-height);
+}
+
+.ppa-shell-app,
+.ppa-shell-app *,
+.ppa-shell-app *::before,
+.ppa-shell-app *::after {
+	box-sizing: border-box;
+}
+
+.ppa-shell-body {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--ppa-space-md);
+}
+
+.ppa-shell-main {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: var(--ppa-space-lg);
+	background: var(--ppa-background);
+	border: 1px solid var(--ppa-border-light);
+	border-radius: var(--ppa-radius-lg);
+}
+
+.ppa-shell-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ppa-space-sm) var(--ppa-space-md);
+	margin-bottom: var(--ppa-space-lg);
+}
+
+.ppa-shell-app .ppa-shell-screen-title {
+	flex: 1 1 auto;
+	margin: 0;
+	padding: 0;
+	font-family: inherit;
+	font-size: var(--ppa-font-size-2xl);
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--ppa-text);
+}
+
+.ppa-shell-expand {
+	margin-inline-start: auto;
+}
+
+/* Navigation ------------------------------------------------------------- */
+
+.ppa-shell-nav {
+	flex: 0 0 210px;
+	padding: var(--ppa-space-md) var(--ppa-space-sm);
+	background: var(--ppa-background);
+	border: 1px solid var(--ppa-border-light);
+	border-radius: var(--ppa-radius-lg);
+}
+
+.ppa-shell-brand {
+	margin-bottom: var(--ppa-space-md);
+	padding: 0 var(--ppa-space-sm) var(--ppa-space-md);
+	border-bottom: 1px solid var(--ppa-border-light);
+	font-weight: 600;
+}
+
+.ppa-shell-app .ppa-shell-brand img,
+.ppa-shell-app .ppa-shell-topbar-name img {
+	display: block;
+	width: auto;
+	max-width: 100%;
+	height: auto;
+	max-height: 32px;
+}
+
+.ppa-shell-nav-group + .ppa-shell-nav-group {
+	margin-top: var(--ppa-space-md);
+}
+
+.ppa-shell-nav-group-title {
+	margin-bottom: var(--ppa-space-xs);
+	padding-inline: var(--ppa-space-sm);
+	font-size: var(--ppa-font-size-xs);
+	font-weight: 600;
+	color: var(--ppa-text-secondary);
+}
+
+/* Three classes: Kadence indents lists with two when right to left. */
+.ppa-shell .ppa-shell-app .ppa-shell-nav-list,
+.ppa-shell .ppa-shell-app .ppa-shell-nav-list > li {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* Buttons that aren't .ppa-button: themes style bare ones, on hover and focus
+   too, so every state is set. */
+.ppa-shell-app :is(.ppa-shell-nav-item, .ppa-shell-tool, .ppa-shell-section-toggle) {
+	display: flex;
+	align-items: center;
+	gap: var(--ppa-space-sm);
+	min-height: 0;
+	margin: 0;
+	padding: var(--ppa-space-sm);
+	background: transparent;
+	border: 0;
+	border-radius: var(--ppa-radius-md);
+	box-shadow: none;
+	color: var(--ppa-text);
+	font: inherit;
+	letter-spacing: normal;
+	text-align: start;
+	text-decoration: none;
+	text-transform: none;
+	cursor: pointer;
+	transition: background var(--ppa-transition);
+}
+
+.ppa-shell-app :is(.ppa-shell-nav-item, .ppa-shell-tool):is(:hover, :focus, :active) {
+	background: var(--ppa-background-hover);
+}
+
+.ppa-shell-app .ppa-shell-nav-item {
+	width: 100%;
+	font-size: var(--ppa-font-size-sm);
+}
+
+.ppa-shell-app .ppa-shell-nav-item[aria-current],
+.ppa-shell-app .ppa-shell-nav-item[aria-current]:is(:hover, :focus, :active) {
+	background: var(--ppa-primary-light);
+	color: var(--ppa-primary-hover);
+	font-weight: 600;
+}
+
+.ppa-shell-nav-label {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.ppa-shell-nav-footer {
+	margin-top: var(--ppa-space-md);
+	padding-top: var(--ppa-space-sm);
+	border-top: 1px solid var(--ppa-border-light);
+}
+
+.ppa-shell-app .ppa-shell-nav-footer .ppa-shell-nav-item {
+	color: var(--ppa-text-secondary);
+}
+
+.ppa-shell-icon {
+	flex: 0 0 auto;
+}
+
+/* Top bar ---------------------------------------------------------------- */
+
+.ppa-shell-topbar {
+	display: none;
+	align-items: center;
+	gap: var(--ppa-space-md);
+	margin-bottom: var(--ppa-space-sm);
+	padding: var(--ppa-space-sm);
+	background: var(--ppa-background);
+	border: 1px solid var(--ppa-border-light);
+	border-radius: var(--ppa-radius-lg);
+}
+
+.ppa-shell-topbar-name {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font-weight: 600;
+}
+
+.ppa-shell-app .ppa-shell-tool {
+	padding: var(--ppa-space-xs) var(--ppa-space-sm);
+	border: 1px solid var(--ppa-border);
+	font-size: var(--ppa-font-size-sm);
+}
+
+/* Sections --------------------------------------------------------------- */
+
+.ppa-shell-section + .ppa-shell-section {
+	margin-top: var(--ppa-space-lg);
+	padding-top: var(--ppa-space-md);
+	border-top: 1px solid var(--ppa-border-light);
+}
+
+.ppa-shell-section-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ppa-space-sm) var(--ppa-space-md);
+}
+
+.ppa-shell-app .ppa-shell-section-title {
+	margin: 0;
+	padding: 0;
+	font-family: inherit;
+	font-size: var(--ppa-font-size-lg);
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--ppa-text);
+}
+
+.ppa-shell-app .ppa-shell-section-toggle {
+	padding: var(--ppa-space-xs) 0;
+}
+
+.ppa-shell-app .ppa-shell-section-toggle:is(:hover, :focus, :active) {
+	background: transparent;
+	color: var(--ppa-primary);
+}
+
+.ppa-shell-section-toggle[aria-expanded="false"] .ppa-shell-icon {
+	transform: rotate(-90deg);
+}
+
+.ppa-shell-section-toggle[aria-expanded="false"] .ppa-shell-icon:dir(rtl) {
+	transform: rotate(90deg);
+}
+
+.ppa-shell-section-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ppa-space-sm);
+}
+
+.ppa-shell-section-body {
+	padding-top: var(--ppa-space-md);
+}
+
+.ppa-shell-section-body[hidden] {
+	display: none;
+}
+
+/* Buttons ---------------------------------------------------------------- */
+
+/* .ppa-button's shape lives in submission.css, which isn't loaded here. The
+   theme stylesheet adds its colors after this. */
+.ppa-shell-app .ppa-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--ppa-space-sm);
+	min-height: 44px;
+	padding: var(--ppa-space-sm) var(--ppa-space-lg);
+	border: 0;
+	border-radius: var(--ppa-radius-md);
+	font-size: var(--ppa-font-size-base);
+	font-weight: 600;
+	line-height: 1.3;
+	cursor: pointer;
+}
+
+.ppa-shell-app .ppa-button-primary {
+	background: var(--ppa-primary);
+	color: var(--ppa-text-inverse);
+}
+
+.ppa-shell-app .ppa-button-primary:hover:not(:disabled) {
+	background: var(--ppa-primary-hover);
+}
+
+.ppa-shell-app .ppa-button-secondary {
+	background: var(--ppa-background);
+	border: 1px solid var(--ppa-border);
+	color: var(--ppa-text);
+}
+
+/* Some themes underline and recolor content links with !important. */
+.ppa-shell-app a.ppa-button {
+	text-decoration: none !important;
+}
+
+.ppa-shell-app a.ppa-button-primary:is(:hover, :focus, :active, :visited) {
+	color: var(--ppa-text-inverse);
+}
+
+.ppa-shell-app :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+	outline: 2px solid var(--ppa-primary);
+	outline-offset: 2px;
+}
+
+/* States ----------------------------------------------------------------- */
+
+.ppa-shell-app .ppa-login-required,
+.ppa-shell-state {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--ppa-space-md);
+	max-width: 500px;
+	margin: 0 auto;
+	padding: var(--ppa-space-xl);
+	text-align: center;
+}
+
+.ppa-shell-app .ppa-login-required {
+	background: var(--ppa-background-gray);
+	border: 1px solid var(--ppa-border);
+	border-radius: var(--ppa-radius-lg);
+}
+
+.ppa-shell-app .ppa-login-required-icon {
+	font-size: 2rem;
+	line-height: 1;
+}
+
+.ppa-shell-app :is(.ppa-login-required, .ppa-shell-state) p {
+	margin: 0;
+}
+
+.ppa-shell-skeleton {
+	display: grid;
+	gap: var(--ppa-space-md);
+}
+
+.ppa-shell-skeleton-bar {
+	height: 1rem;
+	background: var(--ppa-background-hover);
+	border-radius: var(--ppa-radius-md);
+}
+
+.ppa-shell-skeleton-bar:last-child {
+	width: 60%;
+}
+
+.ppa-shell .screen-reader-text {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* Ant Design in the site's theme ----------------------------------------- */
+
+/* Ant Design's rules count as one class, so themes' rules for bare fields,
+   buttons, links and tables outrank them. These restore its own values. */
+
+.ppa-shell input.ant-input {
+	height: auto;
+	min-height: 0;
+	margin: 0;
+	padding: 4px 11px;
+	font-size: 14px;
+	line-height: 1.5714285714;
+	border-radius: var(--ppa-radius-md);
+	box-shadow: none;
+}
+
+.ppa-shell input.ant-input:not(:disabled) {
+	color: var(--ppa-text);
+}
+
+.ppa-shell input.ant-input.ant-input-lg {
+	padding: 7px 11px;
+	font-size: 16px;
+	line-height: 1.5;
+}
+
+.ppa-shell input.ant-input.ant-input-sm {
+	padding: 0 7px;
+}
+
+/* Fields in a box that draws the border for them. */
+.ppa-shell .ant-input-affix-wrapper > input.ant-input,
+.ppa-shell .ant-picker .ant-picker-input > input,
+.ppa-shell .ant-select .ant-select-selection-search-input,
+.ppa-shell .ant-input-number .ant-input-number-input {
+	min-height: 0;
+	margin: 0;
+	background: transparent;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+}
+
+.ppa-shell .ant-input-affix-wrapper > input.ant-input,
+.ppa-shell .ant-picker .ant-picker-input > input {
+	height: auto;
+	padding: 0;
+	font-size: inherit;
+	line-height: 1.5714285714;
+	color: inherit;
+}
+
+/* Focus stays on a button after a click, and themes recolor it then. */
+.ppa-shell .ant-btn-primary:not(.ant-btn-dangerous, .ant-btn-background-ghost, :disabled, :hover):focus {
+	background: var(--ppa-primary);
+	color: var(--ppa-text-inverse);
+}
+
+.ppa-shell .ant-btn-primary.ant-btn-dangerous:not(:disabled, :hover):focus {
+	background: var(--ppa-error);
+	color: var(--ppa-text-inverse);
+}
+
+.ppa-shell .ant-btn-default:not(.ant-btn-dangerous, :disabled, :hover):focus {
+	background: var(--ppa-background);
+	color: var(--ppa-text);
+}
+
+.ppa-shell .ant-btn-text:not(.ant-btn-dangerous, :disabled, :hover):focus {
+	background: transparent;
+	color: var(--ppa-text);
+}
+
+.ppa-shell .ant-btn-link:not(.ant-btn-dangerous, :disabled, :hover):focus {
+	background: transparent;
+	color: var(--ppa-primary);
+}
+
+.ppa-shell .ant-btn-dangerous:not(.ant-btn-primary, :disabled):is(:hover, :focus, :active) {
+	color: var(--ppa-error);
+}
+
+.ppa-shell a.ant-btn {
+	text-decoration: none !important;
+}
+
+.ppa-shell .ant-table-wrapper table {
+	margin: 0;
+	border-width: 0;
+}
+
+.ppa-shell .ant-table-wrapper .ant-table:not(.ant-table-bordered) :is(th, td) {
+	border-inline-width: 0;
+}
+
+/* Wide layout: the sidebar can collapse to icons -------------------------- */
+
+@container ppa-shell (min-width: 821px) {
+
+	.is-nav-collapsed .ppa-shell-nav {
+		flex-basis: auto;
+	}
+
+	.is-nav-collapsed .ppa-shell-brand {
+		display: none;
+	}
+
+	/* Still there for screen readers. */
+	.is-nav-collapsed :is(.ppa-shell-nav-group-title, .ppa-shell-nav-label) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.is-nav-collapsed .ppa-shell-nav-group + .ppa-shell-nav-group {
+		padding-top: var(--ppa-space-sm);
+		border-top: 1px solid var(--ppa-border-light);
+	}
+
+	.is-nav-collapsed .ppa-shell-icon-collapse {
+		transform: scaleX(-1);
+	}
+
+	.ppa-shell-icon-collapse:dir(rtl) {
+		transform: scaleX(-1);
+	}
+
+	.is-nav-collapsed .ppa-shell-icon-collapse:dir(rtl) {
+		transform: none;
+	}
+}
+
+/* Narrow layout: a top bar, and the menu opens under it -------------------- */
+
+@container ppa-shell (max-width: 820.98px) {
+
+	.ppa-shell-topbar {
+		display: flex;
+	}
+
+	.ppa-shell-body {
+		flex-direction: column;
+		align-items: stretch;
+		gap: var(--ppa-space-sm);
+	}
+
+	.ppa-shell-nav {
+		display: none;
+		flex-basis: auto;
+	}
+
+	.ppa-shell-nav.is-open {
+		display: block;
+		animation: ppa-shell-menu 0.2s ease;
+	}
+
+	.ppa-shell-nav-footer {
+		display: none;
+	}
+
+	.ppa-shell-main {
+		padding: var(--ppa-space-md);
+	}
+}
+
+/* The same for browsers without container queries. */
+@supports not (container-type: inline-size) {
+
+	@media (max-width: 782px) {
+
+		.ppa-shell-topbar {
+			display: flex;
+		}
+
+		.ppa-shell-body {
+			flex-direction: column;
+			align-items: stretch;
+			gap: var(--ppa-space-sm);
+		}
+
+		.ppa-shell-nav {
+			display: none;
+			flex-basis: auto;
+		}
+
+		.ppa-shell-nav.is-open {
+			display: block;
+		}
+
+		.ppa-shell-main {
+			padding: var(--ppa-space-md);
+		}
+	}
+
+	.ppa-shell-nav-footer {
+		display: none;
+	}
+}
+
+/* On a phone there's no width left to expand into. */
+@media (max-width: 782px) {
+
+	.ppa-shell-app .ppa-shell-expand {
+		display: none;
+	}
+}
+
+@keyframes ppa-shell-menu {
+
+	from {
+		opacity: 0;
+		transform: translateY(-8px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+	.ppa-shell-app *,
+	.ppa-shell-nav.is-open {
+		animation: none;
+		transition: none;
+	}
+}
+
+/* Print ------------------------------------------------------------------- */
+
+@media print {
+
+	/* The width set for the screen is wrong for paper. */
+	.ppa-shell {
+		left: 0 !important;
+		width: 100% !important;
+	}
+
+	.ppa-shell-app :is(.ppa-shell-topbar, .ppa-shell-nav, .ppa-shell-tool, .ppa-shell-section-actions, .ppa-button, .ant-btn) {
+		display: none;
+	}
+
+	.ppa-shell-app .ppa-shell-main {
+		padding: 0;
+		background: none;
+		border: 0;
+	}
+
+	.ppa-shell-app * {
+		box-shadow: none !important;
+	}
+
+	.ppa-shell-section-header {
+		break-after: avoid;
+	}
 }

@@ -14,6 +14,7 @@ import {
 import { getScreen, useRegistry } from '../registry';
 import type { ScreenEntry, ScreenProps } from '../types';
 import ErrorBoundary from './ErrorBoundary';
+import { ScreenContext } from './Section';
 import { LoadFailed, NotAvailable, Skeleton } from './states';
 
 /**
@@ -63,7 +64,9 @@ export default function ScreenHost( {
 	return (
 		<ErrorBoundary key={ entry.id }>
 			<Suspense fallback={ <Skeleton /> }>
-				<Screen { ...screenProps } />
+				<ScreenContext.Provider value={ entry.id }>
+					<Screen { ...screenProps } />
+				</ScreenContext.Provider>
 			</Suspense>
 		</ErrorBoundary>
 	);

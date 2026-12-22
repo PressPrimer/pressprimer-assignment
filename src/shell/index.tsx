@@ -10,10 +10,13 @@
 
 import { createElement, createRoot } from '@wordpress/element';
 import { announce } from './announcer';
+import Section from './components/Section';
 import { registerHomeCard, registerScreen } from './registry';
 import { navigate, setNavigationGuard } from './router';
 import ShellApp from './ShellApp';
 import './style.css';
+import { getPopupContainer, getTheme } from './theme';
+import { fitWidth } from './width';
 
 window.PPA = window.PPA || {};
 window.PPA.shell = {
@@ -23,15 +26,27 @@ window.PPA.shell = {
 	navigate,
 	setNavigationGuard,
 	announce,
+	getTheme,
+	getPopupContainer,
+	components: { Section },
 };
 
 function start(): void {
 	const container = document.getElementById( 'ppa-shell' );
 	const boot = window.pressprimerAssignmentShellData;
 
-	if ( container && boot && ! boot.serverView ) {
-		createRoot( container ).render( <ShellApp boot={ boot } /> );
+	if ( ! container || ! boot ) {
+		return;
 	}
+
+	if ( boot.serverView ) {
+		fitWidth( container, boot.width );
+		return;
+	}
+
+	createRoot( container ).render(
+		<ShellApp boot={ boot } container={ container } />
+	);
 }
 
 if ( document.readyState === 'loading' ) {

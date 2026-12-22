@@ -7,7 +7,9 @@
  * @since 3.0.0
  */
 
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
+
+export type ShellWidth = 'content' | 'wide' | 'full';
 
 export interface ShellUser {
 	id: number;
@@ -47,6 +49,13 @@ export type NavigationGuard = ( attempt: NavigationAttempt ) => boolean;
 /** Returns false when the navigation guard refused. */
 export type Navigate = ( route: string, options?: NavigateOptions ) => boolean;
 
+/** Ant Design settings, for ConfigProvider's theme. */
+export interface ShellTheme {
+	token: Record< string, string | number >;
+}
+
+export type GetPopupContainer = ( el?: Element | null ) => HTMLElement;
+
 export interface ScreenProps {
 	user: ShellUser;
 	route: ShellRoute;
@@ -55,6 +64,9 @@ export interface ScreenProps {
 	setNavigationGuard: ( guard: NavigationGuard | null ) => void;
 	/** Read a message out to screen reader users. */
 	announce: ( message: string ) => void;
+	/** For Ant Design's ConfigProvider, with getPopupContainer. */
+	theme: ShellTheme;
+	getPopupContainer: GetPopupContainer;
 	/** For file links. apiFetch adds its own. */
 	restNonce: string;
 }
@@ -71,6 +83,18 @@ export interface HomeCardProps {
 export type ScreenComponent = ComponentType< ScreenProps >;
 export type HomeCardComponent = ComponentType< HomeCardProps >;
 
+/** Collapsed or not is remembered in the browser, per screen and section. */
+export interface SectionProps {
+	/** Unique within the screen. */
+	id: string;
+	title: string;
+	collapsible?: boolean;
+	defaultCollapsed?: boolean;
+	/** Buttons at the end of the heading row. */
+	actions?: ReactNode;
+	children?: ReactNode;
+}
+
 /** window.PPA.shell */
 export interface ShellApi {
 	version: number;
@@ -83,6 +107,9 @@ export interface ShellApi {
 	navigate: Navigate;
 	setNavigationGuard: ( guard: NavigationGuard | null ) => void;
 	announce: ( message: string ) => void;
+	getTheme: ( el?: Element | null ) => ShellTheme;
+	getPopupContainer: GetPopupContainer;
+	components: { Section: ComponentType< SectionProps > };
 }
 
 export interface ScreenEntry {
@@ -104,7 +131,7 @@ export interface BootData {
 	/** Empty when registration is closed. */
 	registerUrl: string;
 	branding: { logoUrl: string; productName: string; siteName: string };
-	width: 'content' | 'wide' | 'full';
+	width: ShellWidth;
 	restNonce: string;
 	/** True when PHP rendered the page's content and the app must not. */
 	serverView: boolean;
