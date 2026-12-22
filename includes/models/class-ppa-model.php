@@ -33,6 +33,25 @@ abstract class PressPrimer_Assignment_Model {
 	public $id = 0;
 
 	/**
+	 * Fillable values as loaded from the database or last saved.
+	 *
+	 * Null for an instance that wasn't loaded from the database; save()
+	 * then writes every fillable field, as before 3.0.
+	 *
+	 * @since 3.0.0
+	 * @var array|null
+	 */
+	protected $_loaded = null;
+
+	/**
+	 * Fields the last save() wrote.
+	 *
+	 * @since 3.0.0
+	 * @var string[]
+	 */
+	protected $_saved_fields = [];
+
+	/**
 	 * Get table name
 	 *
 	 * Returns the database table name for this model.
@@ -159,6 +178,8 @@ abstract class PressPrimer_Assignment_Model {
 			}
 		}
 
+		$instance->remember_loaded_values();
+
 		return $instance;
 	}
 
@@ -205,12 +226,15 @@ abstract class PressPrimer_Assignment_Model {
 	/**
 	 * Save changes to database
 	 *
-	 * Updates the record in the database.
-	 * Only updates fields that are fillable.
+	 * Writes only the fillable fields whose values changed since the
+	 * record was loaded (or last saved), so a save never overwrites a
+	 * column it didn't touch, such as a counter another request updated.
+	 * Does nothing when no field changed.
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Writes changed fields only.
 	 *
-	 * @return bool|WP_Error True on success, WP_Error on failure.
+	 * @return bool|WP_Error True on success (including when nothing changed), WP_Error on failure.
 	 */
 	public function save() {
 		global $wpdb;
@@ -222,21 +246,17 @@ abstract class PressPrimer_Assignment_Model {
 			);
 		}
 
-		// Build data array from fillable fields.
-		$fillable = static::get_fillable_fields();
-		$data     = [];
+		$changed             = $this->get_changed_fields();
+		$this->_saved_fields = [];
 
-		foreach ( $fillable as $field ) {
-			if ( property_exists( $this, $field ) ) {
-				$data[ $field ] = $this->$field;
-			}
+		if ( empty( $changed ) ) {
+			return true;
 		}
 
-		if ( empty( $data ) ) {
-			return new WP_Error(
-				'pressprimer_assignment_no_data',
-				__( 'No valid data to save.', 'pressprimer-assignment' )
-			);
+		$data = [];
+
+		foreach ( $changed as $field ) {
+			$data[ $field ] = $this->$field;
 		}
 
 		$table = static::get_full_table_name();
@@ -257,7 +277,99 @@ abstract class PressPrimer_Assignment_Model {
 			);
 		}
 
+		$this->_saved_fields = $changed;
+		$this->remember_loaded_values();
+
 		return true;
+	}
+
+	/**
+	 * Get the fillable fields whose values differ from the loaded ones.
+	 *
+	 * Values compare as strings (the database returns strings), and null
+	 * only equals null.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string[] Field names.
+	 */
+	public function get_changed_fields() {
+		$changed = [];
+
+		foreach ( static::get_fillable_fields() as $field ) {
+			if ( ! property_exists( $this, $field ) ) {
+				continue;
+			}
+
+			if ( null === $this->_loaded || ! array_key_exists( $field, $this->_loaded ) || ! self::same_value( $this->_loaded[ $field ], $this->$field ) ) {
+				$changed[] = $field;
+			}
+		}
+
+		return $changed;
+	}
+
+	/**
+	 * Get the fields the last save() wrote.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string[] Field names; empty when nothing changed.
+	 */
+	public function get_saved_fields() {
+		return $this->_saved_fields;
+	}
+
+	/**
+	 * Record the current fillable values as the loaded ones.
+	 *
+	 * @since 3.0.0
+	 */
+	protected function remember_loaded_values() {
+		$this->_loaded = [];
+
+		foreach ( static::get_fillable_fields() as $field ) {
+			if ( property_exists( $this, $field ) ) {
+				$this->_loaded[ $field ] = $this->$field;
+			}
+		}
+	}
+
+	/**
+	 * Set a field that was written outside save() (atomic updates).
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $field Field name.
+	 * @param mixed  $value The stored value.
+	 */
+	protected function set_stored_value( $field, $value ) {
+		$this->$field = $value;
+
+		if ( is_array( $this->_loaded ) ) {
+			$this->_loaded[ $field ] = $value;
+		}
+	}
+
+	/**
+	 * Compare two field values the way the database stores them.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param mixed $a First value.
+	 * @param mixed $b Second value.
+	 * @return bool True when equal.
+	 */
+	private static function same_value( $a, $b ) {
+		if ( null === $a || null === $b ) {
+			return null === $a && null === $b;
+		}
+
+		if ( is_scalar( $a ) && is_scalar( $b ) ) {
+			return (string) $a === (string) $b;
+		}
+
+		return $a == $b; // phpcs:ignore Universal.Operators.StrictComparisons.LooseEqual -- Arrays and objects compare by value.
 	}
 
 	/**

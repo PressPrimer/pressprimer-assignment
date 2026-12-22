@@ -280,7 +280,7 @@ class PressPrimer_Assignment_REST_Settings {
 		// Advanced settings.
 		// =====================================================================
 
-		$sanitized['remove_data_on_uninstall'] = false;
+		// Only when sent: an absent key keeps the stored value.
 		if ( isset( $data['remove_data_on_uninstall'] ) ) {
 			$sanitized['remove_data_on_uninstall'] = ( true === $data['remove_data_on_uninstall']
 				|| '1' === $data['remove_data_on_uninstall']

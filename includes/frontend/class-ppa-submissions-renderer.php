@@ -160,15 +160,9 @@ class PressPrimer_Assignment_Submissions_Renderer {
 		$results = [];
 
 		foreach ( $rows as $row ) {
-			// Hydrate into a Submission model instance.
-			$submission = new PressPrimer_Assignment_Submission();
-			foreach ( $row as $key => $value ) {
-				if ( property_exists( $submission, $key ) ) {
-					$submission->$key = $value;
-				}
-			}
-
-			$results[] = $submission;
+			// Hydrate into a Submission model instance (loaded values recorded,
+			// so a later save writes only what changed).
+			$results[] = PressPrimer_Assignment_Submission::from_row( $row );
 		}
 
 		return $results;

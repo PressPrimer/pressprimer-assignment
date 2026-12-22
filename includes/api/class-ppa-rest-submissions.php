@@ -752,63 +752,66 @@ class PressPrimer_Assignment_REST_Submissions {
 			);
 		}
 
-		$new_status         = sanitize_text_field( $request->get_param( 'status' ) ?? '' );
+		$new_status         = sanitize_key( $request->get_param( 'status' ) ?? '' );
 		$score              = $request->get_param( 'score' );
 		$feedback           = $request->get_param( 'feedback' );
 		$grading_time_delta = absint( $request->get_param( 'grading_time_seconds' ) ?? 0 );
 
-		// Handle status change to 'grading' (admin opened the submission).
-		if ( 'grading' === $new_status && 'submitted' === $submission->status ) {
-			$submission->status = PressPrimer_Assignment_Submission::STATUS_GRADING;
-			$result             = $submission->save();
-
-			if ( is_wp_error( $result ) ) {
+		// Returned work is read-only over REST, as in the grading screen.
+		// (3.0's "Change grade" adds an explicit regrade path.)
+		if ( PressPrimer_Assignment_Submission::STATUS_RETURNED === $submission->status ) {
+			if ( null !== $score || null !== $feedback || in_array( $new_status, [ 'submitted', 'grading', 'returned' ], true ) ) {
 				return new WP_Error(
-					$result->get_error_code(),
-					$result->get_error_message(),
-					[ 'status' => 500 ]
+					'ppa_submission_returned',
+					__( 'This submission has already been returned to the student, so it can\'t be changed.', 'pressprimer-assignment' ),
+					[ 'status' => 409 ]
 				);
 			}
 
-			/**
-			 * Fire audit log event for grading started.
-			 *
-			 * Enterprise addon listens to this and writes to the audit log.
-			 * When Enterprise is not active, this hook fires harmlessly.
-			 *
-			 * @since 2.0.0
-			 *
-			 * @param string $event_type  Event identifier.
-			 * @param string $object_type Object type affected.
-			 * @param int    $object_id   Object ID.
-			 * @param array  $data        Additional context.
-			 */
-			/**
-			 * Fires when grading is started on a submission.
-			 *
-			 * @since 2.0.0
-			 *
-			 * @param int $id        Submission ID.
-			 * @param int $grader_id The user ID of the grader.
-			 */
-			do_action( 'pressprimer_assignment_submission_grading_started', $id, get_current_user_id() );
+			return rest_ensure_response( [ 'status' => $submission->status ] );
+		}
 
-			do_action(
-				'pressprimer_assignment_log_event',
-				'grading.started',
-				'submission',
-				$id,
-				[
-					'grader_id' => get_current_user_id(),
-				]
-			);
+		// A teacher opened the submission: submitted → grading, only if it's
+		// still submitted, so a status that changed meanwhile is never
+		// overwritten.
+		if ( 'grading' === $new_status && null === $score && null === $feedback ) {
+			if ( $submission->update_status_if( PressPrimer_Assignment_Submission::STATUS_GRADING, [ PressPrimer_Assignment_Submission::STATUS_SUBMITTED ] ) ) {
+				/**
+				 * Fires when grading is started on a submission.
+				 *
+				 * @since 2.0.0
+				 *
+				 * @param int $id        Submission ID.
+				 * @param int $grader_id The user ID of the grader.
+				 */
+				do_action( 'pressprimer_assignment_submission_grading_started', $id, get_current_user_id() );
 
-			return rest_ensure_response( [ 'status' => 'grading' ] );
+				/** This action is documented in includes/services/class-ppa-grading-service.php */
+				do_action(
+					'pressprimer_assignment_log_event',
+					'grading.started',
+					'submission',
+					$id,
+					[
+						'grader_id' => get_current_user_id(),
+					]
+				);
+			}
+
+			return rest_ensure_response( [ 'status' => $submission->status ] );
+		}
+
+		// "graded" alone changes nothing: grading needs a score.
+		if ( PressPrimer_Assignment_Submission::STATUS_GRADED === $new_status && null === $score && null === $feedback ) {
+			return rest_ensure_response( [ 'status' => $submission->status ] );
 		}
 
 		// Handle grading (score provided).
 		if ( null !== $score ) {
-			$feedback_text = null !== $feedback ? wp_kses_post( wp_unslash( $feedback ) ) : '';
+			// A missing feedback keeps the stored feedback; '' clears it.
+			// REST parameters arrive unslashed; unslashing again would
+			// strip real backslashes.
+			$feedback_text = null !== $feedback ? wp_kses_post( $feedback ) : null;
 
 			$grading_service = new PressPrimer_Assignment_Grading_Service();
 			$result          = $grading_service->grade( $id, floatval( $score ), $feedback_text, $grading_time_delta );
@@ -857,7 +860,7 @@ class PressPrimer_Assignment_REST_Submissions {
 
 		// Handle feedback-only update (no score change).
 		if ( null !== $feedback ) {
-			$submission->feedback = wp_kses_post( wp_unslash( $feedback ) );
+			$submission->feedback = wp_kses_post( $feedback );
 
 			// Accumulate active grading time.
 			if ( $grading_time_delta > 0 ) {

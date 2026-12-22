@@ -527,9 +527,8 @@ class PressPrimer_Assignment_REST_Assignments {
 			}
 		}
 
-		// Track which fields changed for the audit log.
-		$old_status     = $assignment->status;
-		$changed_fields = array_keys( $data );
+		// Track the status change for the publish and archive events.
+		$old_status = $assignment->status;
 
 		// Update assignment properties.
 		foreach ( $data as $key => $value ) {
@@ -600,17 +599,22 @@ class PressPrimer_Assignment_REST_Assignments {
 			);
 		}
 
-		// Fire audit log event for assignment updated.
-		do_action(
-			'pressprimer_assignment_log_event',
-			'assignment.updated',
-			'assignment',
-			$id,
-			[
-				'changed_fields' => $changed_fields,
-				'title'          => $assignment->title,
-			]
-		);
+		// Fire audit log event for assignment updated, naming the fields
+		// that were actually written (an unchanged save writes none).
+		$changed_fields = $assignment->get_saved_fields();
+
+		if ( $changed_fields ) {
+			do_action(
+				'pressprimer_assignment_log_event',
+				'assignment.updated',
+				'assignment',
+				$id,
+				[
+					'changed_fields' => $changed_fields,
+					'title'          => $assignment->title,
+				]
+			);
+		}
 
 		return rest_ensure_response( $this->prepare_item_for_response( $assignment ) );
 	}
@@ -756,19 +760,24 @@ class PressPrimer_Assignment_REST_Assignments {
 		// Text fields.
 		if ( null !== $request->get_param( 'title' ) ) {
 			$data['title'] = sanitize_text_field( $request->get_param( 'title' ) );
+
+			if ( '' === trim( $data['title'] ) ) {
+				return $this->invalid_field( 'title', __( 'The title can\'t be empty.', 'pressprimer-assignment' ) );
+			}
 		}
 
-		// Rich text fields - allow safe HTML.
+		// Rich text fields - allow safe HTML. REST parameters arrive
+		// unslashed already; unslashing again would strip real backslashes.
 		if ( null !== $request->get_param( 'description' ) ) {
-			$data['description'] = wp_kses_post( wp_unslash( $request->get_param( 'description' ) ) );
+			$data['description'] = wp_kses_post( $request->get_param( 'description' ) );
 		}
 
 		if ( null !== $request->get_param( 'instructions' ) ) {
-			$data['instructions'] = wp_kses_post( wp_unslash( $request->get_param( 'instructions' ) ) );
+			$data['instructions'] = wp_kses_post( $request->get_param( 'instructions' ) );
 		}
 
 		if ( null !== $request->get_param( 'grading_guidelines' ) ) {
-			$data['grading_guidelines'] = wp_kses_post( wp_unslash( $request->get_param( 'grading_guidelines' ) ) );
+			$data['grading_guidelines'] = wp_kses_post( $request->get_param( 'grading_guidelines' ) );
 		}
 
 		// Numeric fields.
@@ -801,27 +810,34 @@ class PressPrimer_Assignment_REST_Assignments {
 			$data['ai_auto_grade'] = $request->get_param( 'ai_auto_grade' ) ? 1 : 0;
 		}
 
-		// Enum fields - validate against allowed values.
-		if ( null !== $request->get_param( 'status' ) ) {
-			$status = sanitize_text_field( $request->get_param( 'status' ) );
-			if ( in_array( $status, [ 'draft', 'published', 'archived' ], true ) ) {
-				$data['status'] = $status;
-			}
-		}
+		// Enum fields: an invalid value is a 400 naming the field, never
+		// silently dropped.
+		$enums = [
+			'status'          => [ 'draft', 'published', 'archived' ],
+			'submission_type' => [ 'file', 'text', 'either' ],
+			'theme'           => [ 'default', 'modern', 'minimal' ],
+		];
 
-		if ( null !== $request->get_param( 'submission_type' ) ) {
-			$submission_type = sanitize_text_field( $request->get_param( 'submission_type' ) );
-			if ( in_array( $submission_type, [ 'file', 'text', 'either' ], true ) ) {
-				$data['submission_type'] = $submission_type;
+		foreach ( $enums as $field => $allowed ) {
+			if ( null === $request->get_param( $field ) ) {
+				continue;
 			}
-		}
 
-		// Theme field - validate against allowed themes.
-		if ( null !== $request->get_param( 'theme' ) ) {
-			$theme = sanitize_key( $request->get_param( 'theme' ) );
-			if ( in_array( $theme, [ 'default', 'modern', 'minimal' ], true ) ) {
-				$data['theme'] = $theme;
+			$value = sanitize_key( $request->get_param( $field ) );
+
+			if ( ! in_array( $value, $allowed, true ) ) {
+				return $this->invalid_field(
+					$field,
+					sprintf(
+						/* translators: 1: field name, 2: comma-separated allowed values */
+						__( 'Invalid %1$s. Allowed: %2$s.', 'pressprimer-assignment' ),
+						$field,
+						implode( ', ', $allowed )
+					)
+				);
 			}
+
+			$data[ $field ] = $value;
 		}
 
 		// Notification email (comma-separated email addresses).
@@ -900,25 +916,56 @@ class PressPrimer_Assignment_REST_Assignments {
 			}
 		}
 
-		// JSON fields.
+		// Allowed file types: a list (or a JSON list) of supported extensions.
 		if ( null !== $request->get_param( 'allowed_file_types' ) ) {
 			$file_types = $request->get_param( 'allowed_file_types' );
+
 			if ( is_string( $file_types ) ) {
-				// Already JSON string from frontend.
-				$decoded = json_decode( $file_types, true );
-				if ( is_array( $decoded ) ) {
-					$data['allowed_file_types'] = wp_json_encode(
-						array_map( 'sanitize_text_field', $decoded )
-					);
-				}
-			} elseif ( is_array( $file_types ) ) {
-				$data['allowed_file_types'] = wp_json_encode(
-					array_map( 'sanitize_text_field', $file_types )
+				$file_types = json_decode( $file_types, true );
+			}
+
+			if ( ! is_array( $file_types ) ) {
+				return $this->invalid_field( 'allowed_file_types', __( 'Allowed file types must be a list.', 'pressprimer-assignment' ) );
+			}
+
+			$file_types = array_values( array_unique( array_map( 'strtolower', array_map( 'sanitize_key', array_filter( $file_types, 'is_scalar' ) ) ) ) );
+			$unknown    = array_diff( $file_types, PressPrimer_Assignment_File_Service::DEFAULT_ALLOWED_EXTENSIONS );
+
+			if ( $unknown ) {
+				return $this->invalid_field(
+					'allowed_file_types',
+					sprintf(
+						/* translators: %s: comma-separated file extensions */
+						__( 'Unsupported file types: %s.', 'pressprimer-assignment' ),
+						implode( ', ', $unknown )
+					)
 				);
 			}
+
+			$data['allowed_file_types'] = wp_json_encode( $file_types );
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Build the 400 for an invalid field
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $field   Field name.
+	 * @param string $message Message for the user.
+	 * @return WP_Error The error, with the field in its data.
+	 */
+	private function invalid_field( $field, $message ) {
+		return new WP_Error(
+			'pressprimer_assignment_invalid_field',
+			$message,
+			[
+				'status' => 400,
+				'field'  => $field,
+			]
+		);
 	}
 
 	/**
@@ -1172,6 +1219,7 @@ class PressPrimer_Assignment_REST_Assignments {
 			'max_file_size'         => (int) $assignment->max_file_size,
 			'max_files'             => (int) $assignment->max_files,
 			'submission_type'       => $assignment->submission_type,
+			'theme'                 => $assignment->theme ? $assignment->theme : 'default',
 			// Due date in both site-local time (for editors/display) and
 			// UTC (the stored value); null when no due date is set.
 			'due_at'                => $assignment->due_at ? get_date_from_gmt( $assignment->due_at ) : null,

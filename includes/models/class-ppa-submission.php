@@ -396,10 +396,12 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 	public function save() {
 		$result = parent::save();
 
-		// Fire action hook for addons.
-		if ( true === $result ) {
+		// Fire action hook for addons when something was written.
+		if ( true === $result && $this->get_saved_fields() ) {
 			/**
 			 * Fires after a submission is updated.
+			 *
+			 * Since 3.0.0 it fires only when a field changed.
 			 *
 			 * @since 1.0.0
 			 *
@@ -409,6 +411,58 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Change the status only if it's still one of the expected ones
+	 *
+	 * One conditional UPDATE, so a status that changed since this
+	 * submission was loaded (another teacher, a background grade) is never
+	 * overwritten.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string   $new_status        Status to set.
+	 * @param string[] $expected_statuses Statuses the submission must still have.
+	 * @return bool True when the status was changed.
+	 */
+	public function update_status_if( $new_status, array $expected_statuses ) {
+		global $wpdb;
+
+		if ( empty( $this->id ) || ! in_array( $new_status, self::get_valid_statuses(), true ) || empty( $expected_statuses ) ) {
+			return false;
+		}
+
+		$table        = static::get_full_table_name();
+		$placeholders = implode( ',', array_fill( 0, count( $expected_statuses ), '%s' ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->query(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic status count.
+			$wpdb->prepare(
+				"UPDATE {$table} SET status = %s WHERE id = %d AND status IN ({$placeholders})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from the model, $placeholders is a generated string of %s tokens.
+				array_merge( [ $new_status, (int) $this->id ], array_values( $expected_statuses ) )
+			)
+		);
+
+		if ( 1 !== (int) $rows ) {
+			// Reload the current status so the caller sees what it is.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$current = $wpdb->get_var( $wpdb->prepare( "SELECT status FROM {$table} WHERE id = %d", (int) $this->id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from the model.
+
+			if ( null !== $current ) {
+				$this->set_stored_value( 'status', $current );
+			}
+
+			return false;
+		}
+
+		$this->set_stored_value( 'status', $new_status );
+
+		/** This action is documented in includes/models/class-ppa-submission.php */
+		do_action( 'pressprimer_assignment_submission_updated', $this );
+
+		return true;
 	}
 
 	/**

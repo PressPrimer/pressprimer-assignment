@@ -34,10 +34,10 @@ class PressPrimer_Assignment_Grading_Service {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int    $submission_id      Submission ID.
-	 * @param float  $score              Score to assign.
-	 * @param string $feedback           Grader feedback text.
-	 * @param int    $grading_time_delta Active grading seconds to add (0 to skip).
+	 * @param int         $submission_id      Submission ID.
+	 * @param float       $score              Score to assign.
+	 * @param string|null $feedback           Grader feedback text, or null to keep the stored feedback (3.0).
+	 * @param int         $grading_time_delta Active grading seconds to add (0 to skip).
 	 * @return array|WP_Error Result array on success, WP_Error on failure.
 	 */
 	public function grade( $submission_id, $score, $feedback, $grading_time_delta = 0 ) {
@@ -74,8 +74,8 @@ class PressPrimer_Assignment_Grading_Service {
 			);
 		}
 
-		// Sanitize feedback.
-		$feedback = wp_kses_post( $feedback );
+		// Sanitize feedback. Null keeps the stored feedback.
+		$feedback = null === $feedback ? null : wp_kses_post( $feedback );
 
 		/**
 		 * Fires before grading a submission.
@@ -131,10 +131,12 @@ class PressPrimer_Assignment_Grading_Service {
 		// the assignment's max. The Statistics queries divide by this
 		// column (falling back to a.max_points for pre-1.10 rows).
 		$submission->max_points_at_grading = (float) $assignment->max_points;
-		$submission->feedback              = $feedback;
-		$submission->passed                = $passed ? 1 : 0;
-		$submission->grader_id             = get_current_user_id();
-		$submission->graded_at             = current_time( 'mysql', true );
+		if ( null !== $feedback ) {
+			$submission->feedback = $feedback;
+		}
+		$submission->passed    = $passed ? 1 : 0;
+		$submission->grader_id = get_current_user_id();
+		$submission->graded_at = current_time( 'mysql', true );
 
 		// Accumulate active grading time.
 		$grading_time_delta = absint( $grading_time_delta );
@@ -161,7 +163,7 @@ class PressPrimer_Assignment_Grading_Service {
 		 * @param float  $score         The score.
 		 * @param string $feedback      The feedback text.
 		 */
-		do_action( 'pressprimer_assignment_after_grade', $submission_id, $score, $feedback );
+		do_action( 'pressprimer_assignment_after_grade', $submission_id, $score, (string) $submission->feedback );
 
 		/**
 		 * Fires when a submission is graded.

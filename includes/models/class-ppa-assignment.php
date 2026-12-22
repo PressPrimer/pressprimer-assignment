@@ -387,10 +387,12 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 
 		$result = parent::save();
 
-		// Fire action hook for addons.
-		if ( true === $result ) {
+		// Fire action hook for addons when something was written.
+		if ( true === $result && $this->get_saved_fields() ) {
 			/**
 			 * Fires after an assignment is updated.
+			 *
+			 * Since 3.0.0 it fires only when a field changed.
 			 *
 			 * @since 1.0.0
 			 *
@@ -1207,17 +1209,25 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 
 		$table = $wpdb->prefix . 'ppa_submissions';
 
+		$assignments = $wpdb->prefix . 'ppa_assignments';
+
+		// One atomic statement, never save(): a submission arriving while
+		// this assignment is being edited can't lose its count, and the
+		// recount doesn't fire pressprimer_assignment_updated.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$count = (int) $wpdb->get_var(
+		$wpdb->query(
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$table} WHERE assignment_id = %d AND status != %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"UPDATE {$assignments} SET submission_count = (SELECT COUNT(*) FROM {$table} WHERE assignment_id = %d AND status != %s) WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix.
 				$this->id,
-				'draft'
+				'draft',
+				$this->id
 			)
 		);
 
-		$this->submission_count = $count;
-		$this->save();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT submission_count FROM {$assignments} WHERE id = %d", $this->id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
+
+		$this->set_stored_value( 'submission_count', $count );
 
 		return $count;
 	}
@@ -1236,17 +1246,23 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 
 		$table = $wpdb->prefix . 'ppa_submissions';
 
+		$assignments = $wpdb->prefix . 'ppa_assignments';
+
+		// One atomic statement, never save() (see update_submission_count()).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$count = (int) $wpdb->get_var(
+		$wpdb->query(
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$table} WHERE assignment_id = %d AND status = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"UPDATE {$assignments} SET graded_count = (SELECT COUNT(*) FROM {$table} WHERE assignment_id = %d AND status = %s) WHERE id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix.
 				$this->id,
-				'graded'
+				'graded',
+				$this->id
 			)
 		);
 
-		$this->graded_count = $count;
-		$this->save();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT graded_count FROM {$assignments} WHERE id = %d", $this->id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
+
+		$this->set_stored_value( 'graded_count', $count );
 
 		return $count;
 	}
