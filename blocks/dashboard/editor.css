@@ -1,0 +1,7 @@
+/**
+ * Dashboard block: the static editor placeholder.
+ */
+
+.wp-block-pressprimer-assignment-dashboard .components-placeholder {
+	min-height: 160px;
+}

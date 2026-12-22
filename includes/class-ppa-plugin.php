@@ -313,6 +313,11 @@ class PressPrimer_Assignment_Plugin {
 			$shortcodes->init();
 		}
 
+		// Initialize the front-end dashboard.
+		if ( class_exists( 'PressPrimer_Assignment_Shell' ) ) {
+			PressPrimer_Assignment_Shell::init();
+		}
+
 		// Initialize submission handler.
 		if ( class_exists( 'PressPrimer_Assignment_Submission_Handler' ) ) {
 			$handler = new PressPrimer_Assignment_Submission_Handler();

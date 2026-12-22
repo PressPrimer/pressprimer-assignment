@@ -1,0 +1,532 @@
+<?php
+/**
+ * Front-end dashboard shell
+ *
+ * Mounts the dashboard app on a page through the
+ * [pressprimer_assignment_dashboard] shortcode or the dashboard block, and
+ * holds the registry of screens and navigation groups that free and the
+ * add-ons fill.
+ *
+ * @package PressPrimer_Assignment
+ * @subpackage Frontend
+ * @since 3.0.0
+ */
+
+// Prevent direct access.
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Shell class
+ *
+ * The shell only decides what to show. Hiding a screen is not access control:
+ * every REST route a screen calls checks its own permissions.
+ *
+ * @since 3.0.0
+ */
+class PressPrimer_Assignment_Shell {
+
+	/**
+	 * Script and style handle. Add-on screen bundles depend on it.
+	 *
+	 * @since 3.0.0
+	 * @var string
+	 */
+	const HANDLE = 'ppa-shell';
+
+	/**
+	 * Option holding the site's dashboard width.
+	 *
+	 * @since 3.0.0
+	 * @var string
+	 */
+	const WIDTH_OPTION = 'pressprimer_assignment_dashboard_width';
+
+	/**
+	 * Dashboard widths. The first is the default: the theme's content width.
+	 *
+	 * @since 3.0.0
+	 * @var string[]
+	 */
+	const WIDTHS = [ 'content', 'wide', 'full' ];
+
+	/**
+	 * Icons a screen may use. Any other becomes 'default'.
+	 *
+	 * @since 3.0.0
+	 * @var string[]
+	 */
+	const ICON_KEYS = [
+		'home',
+		'submissions',
+		'assignments',
+		'grading',
+		'groups',
+		'rubrics',
+		'reports',
+		'students',
+		'assigned',
+		'comments',
+		'settings',
+		'default',
+	];
+
+	/**
+	 * Width of the rendered dashboard, or null when none has rendered
+	 *
+	 * @since 3.0.0
+	 * @var string|null
+	 */
+	private static $rendered_width = null;
+
+	/**
+	 * Register hooks
+	 *
+	 * @since 3.0.0
+	 */
+	public static function init() {
+		add_action( 'template_redirect', [ __CLASS__, 'send_nocache_headers' ] );
+		add_action( 'wp_enqueue_scripts', [ __CLASS__, 'maybe_enqueue_assets' ] );
+		add_action( 'wp_footer', [ __CLASS__, 'print_boot_payload' ], 1 );
+	}
+
+	/**
+	 * Render the element the app mounts on
+	 *
+	 * Returns '' outside a page's own content, and for a second dashboard on
+	 * the same page.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array  $atts        Shortcode attributes. 'width' overrides the site setting.
+	 * @param string $block_align The block's alignment ('wide' or 'full'), which overrides both.
+	 * @return string HTML, or ''.
+	 */
+	public static function render( $atts = [], $block_align = '' ) {
+		if ( ! self::should_render() ) {
+			return '';
+		}
+
+		if ( null !== self::$rendered_width ) {
+			_doing_it_wrong(
+				__METHOD__,
+				esc_html__( 'A page can have only one PressPrimer Assignment dashboard. The others are ignored.', 'pressprimer-assignment' ),
+				'3.0.0'
+			);
+			return '';
+		}
+
+		$block_align = in_array( $block_align, [ 'wide', 'full' ], true ) ? $block_align : '';
+		$width       = is_array( $atts ) && isset( $atts['width'] ) ? $atts['width'] : '';
+
+		if ( $block_align ) {
+			$width = $block_align;
+		} elseif ( ! in_array( $width, self::WIDTHS, true ) ) {
+			$width = self::get_width_setting();
+		}
+
+		self::$rendered_width = $width;
+
+		$classes = [ 'ppa-shell', 'ppa-theme-' . self::get_theme() ];
+
+		if ( 'content' !== $width ) {
+			$classes[] = 'ppa-shell--' . $width;
+		}
+
+		// WordPress's own class too, so block themes size it before the app loads.
+		if ( $block_align ) {
+			$classes[] = 'align' . $block_align;
+		}
+
+		$html = sprintf(
+			'<div id="ppa-shell" class="%1$s" data-ppa-width="%2$s"><noscript>%3$s</noscript></div>',
+			esc_attr( implode( ' ', $classes ) ),
+			esc_attr( $width ),
+			esc_html__( 'The dashboard needs JavaScript. Please turn it on in your browser.', 'pressprimer-assignment' )
+		);
+
+		/**
+		 * Fires after the dashboard markup is built.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param int $post_id The page holding the dashboard.
+		 */
+		do_action( 'pressprimer_assignment_shell_rendered', (int) get_the_ID() );
+
+		return $html;
+	}
+
+	/**
+	 * Get the site's dashboard width
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string 'content', 'wide' or 'full'.
+	 */
+	public static function get_width_setting() {
+		$width = get_option( self::WIDTH_OPTION, 'content' );
+
+		return in_array( $width, self::WIDTHS, true ) ? $width : 'content';
+	}
+
+	/**
+	 * Stop browsers and proxies caching the dashboard page
+	 *
+	 * The page carries the user's name, screens and a nonce. The render
+	 * callbacks run after headers are sent, so this can't wait for them.
+	 *
+	 * @since 3.0.0
+	 */
+	public static function send_nocache_headers() {
+		if ( self::current_post_has_shell() ) {
+			nocache_headers();
+		}
+	}
+
+	/**
+	 * Load the app, the site's theme and each visible screen's script
+	 *
+	 * Runs at priority 10. Add-ons register their bundles before it, at 5.
+	 *
+	 * @since 3.0.0
+	 */
+	public static function maybe_enqueue_assets() {
+		if ( ! self::current_post_has_shell() ) {
+			return;
+		}
+
+		$version    = PRESSPRIMER_ASSIGNMENT_VERSION;
+		$asset      = [
+			'dependencies' => [ 'wp-element', 'wp-i18n', 'wp-api-fetch' ],
+			'version'      => $version,
+		];
+		$asset_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/shell.asset.php';
+
+		if ( file_exists( $asset_file ) ) {
+			$asset = require $asset_file;
+		}
+
+		// In the footer: print_boot_payload() adds the data the app reads at start.
+		wp_enqueue_script( self::HANDLE, PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/shell.js', $asset['dependencies'], $asset['version'], true );
+
+		// This handle only: an add-on's bundle keeps its own text domain.
+		wp_set_script_translations( self::HANDLE, 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
+
+		wp_enqueue_style( self::HANDLE, PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/style-shell.css', [], $asset['version'] );
+		wp_style_add_data( self::HANDLE, 'rtl', 'replace' );
+
+		// Its own handle: 'ppa-theme-*' must still load after submission.css
+		// when an assignment is on the page too.
+		$theme = self::get_theme();
+		wp_enqueue_style( 'ppa-shell-theme', PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/css/themes/' . $theme . '.css', [ self::HANDLE ], $version );
+
+		$overrides = ( new PressPrimer_Assignment_Frontend() )->get_appearance_css( [ $theme ] );
+		if ( $overrides ) {
+			wp_add_inline_style( 'ppa-shell-theme', $overrides );
+		}
+
+		foreach ( array_unique( wp_list_pluck( self::get_visible_screens(), 'handle' ) ) as $handle ) {
+			wp_enqueue_script( $handle );
+		}
+	}
+
+	/**
+	 * Attach the data the app starts from
+	 *
+	 * Block themes render the page before wp_enqueue_scripts and classic themes
+	 * after it. By wp_footer both have run, and footer scripts haven't printed.
+	 *
+	 * @since 3.0.0
+	 */
+	public static function print_boot_payload() {
+		if ( null === self::$rendered_width || ! wp_script_is( self::HANDLE, 'enqueued' ) ) {
+			return;
+		}
+
+		// The flags keep a "</script>" in a display name or label inside its string.
+		$json = wp_json_encode( self::get_boot_payload(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT );
+
+		wp_add_inline_script( self::HANDLE, 'window.pressprimerAssignmentShellData = ' . $json . ';', 'before' );
+	}
+
+	/**
+	 * Get the data the app starts from
+	 *
+	 * Holds nothing about other users, and never a screen's capability or handle.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array Boot payload.
+	 */
+	public static function get_boot_payload() {
+		$user    = wp_get_current_user();
+		$screens = [];
+
+		foreach ( self::get_visible_screens() as $screen ) {
+			unset( $screen['capability'], $screen['handle'] );
+			$screens[] = $screen;
+		}
+
+		/** This filter is documented in includes/frontend/class-ppa-shortcodes.php */
+		$login_url    = apply_filters( 'pressprimer_assignment_login_url', wp_login_url() );
+		$register_url = '';
+
+		if ( get_option( 'users_can_register' ) ) {
+			/** This filter is documented in includes/frontend/class-ppa-shortcodes.php */
+			$register_url = apply_filters( 'pressprimer_assignment_register_url', wp_registration_url() );
+		}
+
+		return [
+			'user'        => $user->exists() ? [
+				'id'   => $user->ID,
+				'name' => $user->display_name,
+			] : null,
+			'screens'     => $screens,
+			'groups'      => self::get_groups(),
+			'loginUrl'    => esc_url_raw( $login_url ),
+			'registerUrl' => esc_url_raw( $register_url ),
+			'branding'    => self::get_branding(),
+			'width'       => null === self::$rendered_width ? self::get_width_setting() : self::$rendered_width,
+			'restNonce'   => wp_create_nonce( 'wp_rest' ),
+		];
+	}
+
+	/**
+	 * Get the screens the current user may open, in navigation order
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array[] Screens, sorted by group order, then their own order, then ID.
+	 */
+	public static function get_visible_screens() {
+		$groups  = self::get_groups();
+		$visible = [];
+
+		foreach ( self::get_screens() as $screen ) {
+			if ( current_user_can( $screen['capability'] ) ) {
+				$visible[] = $screen;
+			}
+		}
+
+		usort(
+			$visible,
+			static function ( $a, $b ) use ( $groups ) {
+				return [ $groups[ $a['group'] ]['order'] ?? 50, $a['order'], $a['id'] ] <=> [ $groups[ $b['group'] ]['order'] ?? 50, $b['order'], $b['id'] ];
+			}
+		);
+
+		return $visible;
+	}
+
+	/**
+	 * Get every valid registered screen
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array[] Screens keyed by ID.
+	 */
+	public static function get_screens() {
+		/**
+		 * Filters the dashboard screens.
+		 *
+		 * Runs for the current user on each dashboard page, so a callback can
+		 * leave a screen out. The handle must be a script registered by
+		 * wp_enqueue_scripts priority 5, loaded in the footer.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param array $screens id => [ label, group, capability, handle, order, icon ].
+		 */
+		$registered = apply_filters( 'pressprimer_assignment_shell_screens', [] );
+		$screens    = [];
+
+		foreach ( is_array( $registered ) ? $registered : [] as $id => $entry ) {
+			$screen = self::validate_screen( $id, $entry );
+
+			if ( $screen ) {
+				$screens[ $screen['id'] ] = $screen;
+			}
+		}
+
+		return $screens;
+	}
+
+	/**
+	 * Get the navigation groups
+	 *
+	 * Add-ons register screens against the keys, so those must not change.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array[] Groups, key => [ label, order ].
+	 */
+	public static function get_groups() {
+		$defaults = [
+			'student'  => [
+				'label' => __( 'My work', 'pressprimer-assignment' ),
+				'order' => 10,
+			],
+			'teaching' => [
+				'label' => __( 'Teaching', 'pressprimer-assignment' ),
+				'order' => 20,
+			],
+			'reports'  => [
+				'label' => __( 'Reports', 'pressprimer-assignment' ),
+				'order' => 30,
+			],
+			'tools'    => [
+				'label' => __( 'Tools', 'pressprimer-assignment' ),
+				'order' => 40,
+			],
+		];
+
+		/**
+		 * Filters the dashboard navigation groups.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param array $groups key => [ label, order ].
+		 */
+		$registered = apply_filters( 'pressprimer_assignment_shell_groups', $defaults );
+		$groups     = [];
+
+		foreach ( is_array( $registered ) ? $registered : $defaults as $key => $group ) {
+			$key = sanitize_key( $key );
+
+			if ( '' === $key || ! is_array( $group ) || empty( $group['label'] ) || ! is_string( $group['label'] ) ) {
+				self::debug_log( "group '{$key}' dropped: it needs a key and a label" );
+				continue;
+			}
+
+			$groups[ $key ] = [
+				'label' => $group['label'],
+				'order' => isset( $group['order'] ) ? (int) $group['order'] : 50,
+			];
+		}
+
+		return $groups;
+	}
+
+	/**
+	 * Get the dashboard's branding
+	 *
+	 * Empty by default: a learner's dashboard shows the site's name, not ours.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array [ logoUrl, productName, siteName ].
+	 */
+	private static function get_branding() {
+		return [
+			'logoUrl'     => '',
+			'productName' => '',
+			'siteName'    => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
+		];
+	}
+
+	/**
+	 * Check and normalize a registered screen
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param mixed $id    Screen ID.
+	 * @param mixed $entry Screen definition.
+	 * @return array|null The screen, or null when it can't be used.
+	 */
+	private static function validate_screen( $id, $entry ) {
+		$id = is_string( $id ) ? sanitize_key( $id ) : '';
+
+		if ( '' === $id || ! is_array( $entry ) ) {
+			self::debug_log( 'screen dropped: it needs a string ID and an array' );
+			return null;
+		}
+
+		foreach ( [ 'label', 'capability', 'handle' ] as $field ) {
+			if ( empty( $entry[ $field ] ) || ! is_string( $entry[ $field ] ) ) {
+				self::debug_log( "screen '{$id}' dropped: no {$field}" );
+				return null;
+			}
+		}
+
+		if ( ! wp_script_is( $entry['handle'], 'registered' ) ) {
+			self::debug_log( "screen '{$id}' dropped: script '{$entry['handle']}' isn't registered" );
+			return null;
+		}
+
+		$group = isset( $entry['group'] ) && is_string( $entry['group'] ) ? sanitize_key( $entry['group'] ) : '';
+		$icon  = isset( $entry['icon'] ) ? $entry['icon'] : '';
+
+		return [
+			'id'         => $id,
+			'label'      => $entry['label'],
+			'group'      => $group ? $group : 'student',
+			'icon'       => in_array( $icon, self::ICON_KEYS, true ) ? $icon : 'default',
+			'order'      => isset( $entry['order'] ) ? (int) $entry['order'] : 10,
+			'capability' => $entry['capability'],
+			'handle'     => $entry['handle'],
+		];
+	}
+
+	/**
+	 * Check whether the page being viewed holds the dashboard
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return bool True when it does.
+	 */
+	private static function current_post_has_shell() {
+		$post = is_singular() ? get_queried_object() : null;
+
+		return $post instanceof WP_Post
+			&& ( has_block( 'pressprimer-assignment/dashboard', $post ) || has_shortcode( $post->post_content, 'pressprimer_assignment_dashboard' ) );
+	}
+
+	/**
+	 * Check whether the dashboard may render here
+	 *
+	 * Only in the viewed page's own content: not in REST, admin, feeds,
+	 * excerpts, widgets, or another post listed on the page.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return bool True when it may.
+	 */
+	private static function should_render() {
+		if ( is_admin() || is_feed() || wp_doing_ajax() || wp_doing_cron()
+			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )
+			|| doing_filter( 'get_the_excerpt' ) ) {
+			return false;
+		}
+
+		return is_singular() && in_the_loop() && get_queried_object_id() === get_the_ID();
+	}
+
+	/**
+	 * Get the site's front-end theme
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string 'default', 'modern' or 'minimal'.
+	 */
+	private static function get_theme() {
+		$theme = get_option( 'pressprimer_assignment_frontend_theme', 'default' );
+
+		return in_array( $theme, [ 'default', 'modern', 'minimal' ], true ) ? $theme : 'default';
+	}
+
+	/**
+	 * Log a registration problem when debugging
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $message Message.
+	 */
+	private static function debug_log( $message ) {
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Only when debugging.
+			error_log( 'PressPrimer Assignment dashboard: ' . $message );
+		}
+	}
+}

@@ -84,6 +84,46 @@ class PressPrimer_Assignment_Blocks {
 
 		// Register My Submissions block.
 		$this->register_my_submissions_block();
+
+		// Register Dashboard block.
+		$this->register_dashboard_block();
+	}
+
+	/**
+	 * Register Dashboard block
+	 *
+	 * @since 3.0.0
+	 */
+	private function register_dashboard_block() {
+		if ( ! file_exists( PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/blocks/dashboard/index.asset.php' ) ) {
+			return;
+		}
+
+		/** This filter is documented in includes/admin/class-ppa-admin.php */
+		$plugin_name = apply_filters( 'pressprimer_assignment_plugin_name', __( 'PressPrimer Assignment', 'pressprimer-assignment' ) );
+
+		register_block_type(
+			PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'blocks/dashboard/block.json',
+			[
+				/* translators: %s: plugin name */
+				'title'           => sprintf( __( '%s Dashboard', 'pressprimer-assignment' ), $plugin_name ),
+				/* translators: %s: plugin name */
+				'description'     => sprintf( __( 'Front-end dashboard for %s.', 'pressprimer-assignment' ), $plugin_name ),
+				'render_callback' => [ $this, 'render_dashboard_block' ],
+			]
+		);
+	}
+
+	/**
+	 * Render Dashboard block
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array $attributes Block attributes.
+	 * @return string Dashboard markup.
+	 */
+	public function render_dashboard_block( $attributes ) {
+		return PressPrimer_Assignment_Shell::render( [], isset( $attributes['align'] ) ? $attributes['align'] : '' );
 	}
 
 	/**

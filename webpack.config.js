@@ -61,6 +61,12 @@ module.exports = {
 			'my-submissions',
 			'index.js'
 		),
+		'blocks/dashboard/index': path.resolve(
+			process.cwd(),
+			'blocks',
+			'dashboard',
+			'index.js'
+		),
 	},
 	output: {
 		path: path.resolve( process.cwd(), 'build' ),

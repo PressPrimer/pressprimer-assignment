@@ -51,6 +51,19 @@ class PressPrimer_Assignment_Shortcodes {
 	public function register_shortcodes() {
 		add_shortcode( 'pressprimer_assignment', [ $this, 'render_assignment' ] );
 		add_shortcode( 'pressprimer_assignment_my_submissions', [ $this, 'render_my_submissions' ] );
+		add_shortcode( 'pressprimer_assignment_dashboard', [ $this, 'render_dashboard' ] );
+	}
+
+	/**
+	 * Render the dashboard shortcode
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array|string $atts Shortcode attributes. 'width' is 'content', 'wide' or 'full'.
+	 * @return string Dashboard markup.
+	 */
+	public function render_dashboard( $atts ) {
+		return PressPrimer_Assignment_Shell::render( shortcode_atts( [ 'width' => '' ], $atts, 'pressprimer_assignment_dashboard' ) );
 	}
 
 	/**
