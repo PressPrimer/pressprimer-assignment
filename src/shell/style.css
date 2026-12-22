@@ -491,6 +491,14 @@
 	text-decoration: none !important;
 }
 
+.ppa-shell a.ant-btn-primary:not(.ant-btn-background-ghost) {
+	color: var(--ppa-text-inverse);
+}
+
+.ppa-shell a.ant-btn-default:not(.ant-btn-dangerous, :hover) {
+	color: var(--ppa-text);
+}
+
 .ppa-shell .ant-table-wrapper table {
 	margin: 0;
 	border-width: 0;

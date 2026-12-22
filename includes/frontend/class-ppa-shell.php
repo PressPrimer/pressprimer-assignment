@@ -581,8 +581,41 @@ class PressPrimer_Assignment_Shell {
 	private static function current_post_has_shell() {
 		$post = is_singular() ? get_queried_object() : null;
 
-		return $post instanceof WP_Post
-			&& ( has_block( 'pressprimer-assignment/dashboard', $post ) || has_shortcode( $post->post_content, 'pressprimer_assignment_dashboard' ) );
+		return $post instanceof WP_Post && self::content_has_shell( $post->post_content );
+	}
+
+	/**
+	 * Check whether content holds the dashboard, looking inside synced patterns
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $content Post content.
+	 * @param int[]  $seen    Patterns already looked at. One can contain itself.
+	 * @return bool True when it does.
+	 */
+	private static function content_has_shell( $content, $seen = [] ) {
+		if ( has_block( 'pressprimer-assignment/dashboard', $content ) || has_shortcode( $content, 'pressprimer_assignment_dashboard' ) ) {
+			return true;
+		}
+
+		if ( ! has_block( 'core/block', $content ) ) {
+			return false;
+		}
+
+		// has_block() reads only the block's name, so get each pattern's ID here.
+		preg_match_all( '/<!--\s+wp:block\s+\{[^>]*?"ref":(\d+)/', $content, $matches );
+
+		foreach ( array_diff( array_map( 'absint', $matches[1] ), $seen ) as $id ) {
+			$seen[]  = $id;
+			$pattern = get_post( $id );
+
+			if ( $pattern && 'wp_block' === $pattern->post_type && 'publish' === $pattern->post_status
+				&& self::content_has_shell( $pattern->post_content, $seen ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
