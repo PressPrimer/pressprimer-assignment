@@ -156,6 +156,11 @@
 	font-weight: 500;
 }
 
+/* Dashboard page problems on the Status tab */
+.ppa-status-warning {
+	color: #ad6800;
+}
+
 /* Danger zone styling */
 .ppa-danger-zone {
 	border: 1px solid #ff4d4f;

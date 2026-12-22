@@ -15,6 +15,7 @@ import {
 	EditOutlined,
 	BarChartOutlined,
 	PlayCircleOutlined,
+	LayoutOutlined,
 } from '@ant-design/icons';
 
 /**
@@ -62,6 +63,16 @@ const QuickActions = ( { urls = {}, onLaunchTour } ) => {
 			type: 'default',
 		},
 	];
+
+	if ( urls.frontend_dashboard ) {
+		actions.push( {
+			key: 'frontend_dashboard',
+			label: __( 'Open front-end dashboard', 'pressprimer-assignment' ),
+			icon: <LayoutOutlined />,
+			url: urls.frontend_dashboard,
+			type: 'default',
+		} );
+	}
 
 	return (
 		<div className="ppa-dashboard-card">

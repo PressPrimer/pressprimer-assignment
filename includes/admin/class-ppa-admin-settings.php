@@ -167,6 +167,9 @@ class PressPrimer_Assignment_Admin_Settings {
 		// Include appearance theme from its separate option.
 		$settings['appearance_theme'] = get_option( 'pressprimer_assignment_frontend_theme', 'default' );
 
+		// So do the dashboard's page and width.
+		$settings = array_merge( $settings, self::get_dashboard_settings() );
+
 		/**
 		 * Filter the settings tabs displayed on the settings page.
 		 *
@@ -284,6 +287,7 @@ class PressPrimer_Assignment_Admin_Settings {
 				'adminEmail' => get_bloginfo( 'admin_email' ),
 			],
 			'pages'          => $this->get_pages_list(),
+			'dashboard'      => self::get_dashboard_data(),
 			'systemInfo'     => [
 				'pluginVersion'            => PRESSPRIMER_ASSIGNMENT_VERSION,
 				'dbVersion'                => get_option( 'pressprimer_assignment_db_version', 'Not set' ),
@@ -393,6 +397,71 @@ class PressPrimer_Assignment_Admin_Settings {
 		}
 
 		return $list;
+	}
+
+	/**
+	 * Get the dashboard's page and width, which have their own options
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array {
+	 *     @type int    $dashboard_page_id Page ID, or 0. The page may no longer be published.
+	 *     @type string $dashboard_width   'content', 'wide' or 'full'.
+	 * }
+	 */
+	public static function get_dashboard_settings() {
+		return [
+			'dashboard_page_id' => absint( get_option( PressPrimer_Assignment_Shell::PAGE_OPTION, 0 ) ),
+			'dashboard_width'   => PressPrimer_Assignment_Shell::get_width_setting(),
+		];
+	}
+
+	/**
+	 * Get the pages to choose the dashboard page from, and what to warn about
+	 *
+	 * Lists up to 200 published pages, and always the current one if it's published.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array {
+	 *     @type array[] $pages       Pages, each with id, title, viewUrl, editUrl and hasDashboard.
+	 *     @type int     $frontPageId The site's static front page, or 0.
+	 *     @type bool    $canCreate   Whether the current user may publish pages.
+	 * }
+	 */
+	public static function get_dashboard_data() {
+		$pages = get_pages(
+			[
+				'post_status'  => 'publish',
+				'sort_column'  => 'post_title',
+				'sort_order'   => 'ASC',
+				'number'       => 200,
+				'hierarchical' => false,
+			]
+		);
+
+		$current = PressPrimer_Assignment_Shell::get_page();
+
+		if ( $current && ! in_array( $current->ID, wp_list_pluck( $pages, 'ID' ), true ) ) {
+			array_unshift( $pages, $current );
+		}
+
+		$list = [];
+		foreach ( $pages as $page ) {
+			$list[] = [
+				'id'           => $page->ID,
+				'title'        => html_entity_decode( $page->post_title, ENT_QUOTES, 'UTF-8' ),
+				'viewUrl'      => get_permalink( $page ),
+				'editUrl'      => (string) get_edit_post_link( $page, 'raw' ),
+				'hasDashboard' => PressPrimer_Assignment_Shell::post_has_shell( $page ),
+			];
+		}
+
+		return [
+			'pages'       => $list,
+			'frontPageId' => 'page' === get_option( 'show_on_front' ) ? absint( get_option( 'page_on_front' ) ) : 0,
+			'canCreate'   => current_user_can( 'publish_pages' ),
+		];
 	}
 
 	/**

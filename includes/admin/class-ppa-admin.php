@@ -615,11 +615,13 @@ class PressPrimer_Assignment_Admin {
 				'dashboardLogo' => $dashboard_logo,
 				'welcomeText'   => $welcome_text,
 				'urls'          => [
-					'create_assignment' => admin_url( 'admin.php?page=pressprimer-assignment-assignments&action=new' ),
-					'submissions'       => admin_url( 'admin.php?page=pressprimer-assignment-submissions' ),
-					'grading'           => admin_url( 'admin.php?page=pressprimer-assignment-grading' ),
-					'reports'           => admin_url( 'admin.php?page=pressprimer-assignment-reports' ),
-					'setup_wizard'      => class_exists( 'PressPrimer_Assignment_Onboarding' )
+					'create_assignment'  => admin_url( 'admin.php?page=pressprimer-assignment-assignments&action=new' ),
+					'submissions'        => admin_url( 'admin.php?page=pressprimer-assignment-submissions' ),
+					'grading'            => admin_url( 'admin.php?page=pressprimer-assignment-grading' ),
+					'reports'            => admin_url( 'admin.php?page=pressprimer-assignment-reports' ),
+					// '' when no published dashboard page is set.
+					'frontend_dashboard' => pressprimer_assignment_get_dashboard_url(),
+					'setup_wizard'       => class_exists( 'PressPrimer_Assignment_Onboarding' )
 						? PressPrimer_Assignment_Onboarding::get_relaunch_url()
 						: '',
 				],

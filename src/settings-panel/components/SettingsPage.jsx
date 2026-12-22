@@ -133,8 +133,23 @@ const SettingsPage = ( { settingsData = {} } ) => {
 
 	const [ activeTab, setActiveTab ] = useState( getInitialTab );
 	const [ settings, setSettings ] = useState( settingsData.settings || {} );
+	const [ savedSettings, setSavedSettings ] = useState( settings );
+	const [ dashboard, setDashboard ] = useState( settingsData.dashboard );
 	const [ saving, setSaving ] = useState( false );
-	const [ hasChanges, setHasChanges ] = useState( false );
+
+	// Only these are sent, so a save can't overwrite what someone else changed.
+	const changedSettings = useMemo(
+		() =>
+			Object.fromEntries(
+				Object.entries( settings ).filter(
+					( [ key, value ] ) =>
+						JSON.stringify( value ) !==
+						JSON.stringify( savedSettings[ key ] )
+				)
+			),
+		[ settings, savedSettings ]
+	);
+	const hasChanges = Object.keys( changedSettings ).length > 0;
 
 	/**
 	 * Build combined tabs from core tabs and addon tabs from settingsTabs.
@@ -205,11 +220,46 @@ const SettingsPage = ( { settingsData = {} } ) => {
 			...prev,
 			[ key ]: value,
 		} ) );
-		setHasChanges( true );
 	}, [] );
 
 	/**
-	 * Save all settings.
+	 * Record what was saved, and tell add-ons.
+	 *
+	 * Add-on tabs are separate React apps and can't see this one's state.
+	 *
+	 * @param {Object} values The saved settings that changed.
+	 */
+	const markSaved = ( values ) => {
+		setSavedSettings( ( prev ) => ( { ...prev, ...values } ) );
+		document.dispatchEvent(
+			new CustomEvent( 'ppa-settings-saved', {
+				detail: { settings: values },
+			} )
+		);
+	};
+
+	/**
+	 * Select the dashboard page the server created. It's already saved.
+	 *
+	 * @param {Object} page Page.
+	 */
+	const handlePageCreated = ( page ) => {
+		setDashboard( ( prev ) => ( {
+			...prev,
+			pages: [
+				page,
+				...prev.pages.filter( ( item ) => item.id !== page.id ),
+			],
+		} ) );
+		updateSetting( 'dashboard_page_id', page.id );
+
+		if ( page.id !== savedSettings.dashboard_page_id ) {
+			markSaved( { dashboard_page_id: page.id } );
+		}
+	};
+
+	/**
+	 * Save the changed settings.
 	 */
 	const handleSave = async () => {
 		try {
@@ -218,7 +268,7 @@ const SettingsPage = ( { settingsData = {} } ) => {
 			const response = await apiFetch( {
 				path: '/ppa/v1/settings',
 				method: 'POST',
-				data: settings,
+				data: changedSettings,
 			} );
 
 			if ( response.success ) {
@@ -228,7 +278,7 @@ const SettingsPage = ( { settingsData = {} } ) => {
 						'pressprimer-assignment'
 					)
 				);
-				setHasChanges( false );
+				markSaved( changedSettings );
 			} else {
 				message.error(
 					response.message ||
@@ -312,9 +362,10 @@ const SettingsPage = ( { settingsData = {} } ) => {
 					{ /* Read-only tab content (no save button) */ }
 					{ ! isAddonTab && isReadOnly && ActiveTabComponent && (
 						<ActiveTabComponent
-							settings={ settings }
+							settings={ savedSettings }
 							updateSetting={ updateSetting }
 							settingsData={ settingsData }
+							dashboard={ dashboard }
 						/>
 					) }
 
@@ -331,6 +382,8 @@ const SettingsPage = ( { settingsData = {} } ) => {
 								settings={ settings }
 								updateSetting={ updateSetting }
 								settingsData={ settingsData }
+								dashboard={ dashboard }
+								onPageCreated={ handlePageCreated }
 							/>
 
 							{ /* Save Button Footer */ }

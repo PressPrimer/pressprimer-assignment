@@ -19,6 +19,7 @@ import {
 	ToolOutlined,
 	CopyOutlined,
 } from '@ant-design/icons';
+import { findPage, getPageLabel, getPageWarnings } from '../dashboardPage';
 
 const { Title, Paragraph } = Typography;
 
@@ -37,8 +38,13 @@ const LMS_NAMES = {
  *
  * @param {Object} props              Component props.
  * @param {Object} props.settingsData Full settings data including system info.
+ * @param {Object} props.settings     Saved settings.
+ * @param {Object} props.dashboard    Dashboard page data.
  */
-const StatusTab = ( { settingsData } ) => {
+const StatusTab = ( { settingsData, settings, dashboard } ) => {
+	const dashboardPageId = settings.dashboard_page_id;
+	const dashboardPage = findPage( dashboard, dashboardPageId );
+	const dashboardWarnings = getPageWarnings( dashboard, dashboardPageId );
 	const systemInfo = useMemo(
 		() => settingsData.systemInfo || {},
 		[ settingsData.systemInfo ]
@@ -192,6 +198,15 @@ const StatusTab = ( { settingsData } ) => {
 		lines.push(
 			`Database Version: ${ systemInfo.dbVersion || 'Not set' }`
 		);
+		lines.push(
+			`Dashboard Page: ${
+				dashboardPageId
+					? [ `#${ dashboardPageId }`, ...dashboardWarnings ].join(
+							' '
+					  )
+					: 'Not set'
+			}`
+		);
 		const addons = systemInfo.addonVersions || {};
 		if ( addons.educator ) {
 			lines.push( `Educator Addon: ${ addons.educator }` );
@@ -307,7 +322,13 @@ const StatusTab = ( { settingsData } ) => {
 
 		lines.push( sep );
 		return lines.join( '\n' );
-	}, [ systemInfo, lmsStatus, databaseTables ] );
+	}, [
+		systemInfo,
+		lmsStatus,
+		databaseTables,
+		dashboardPageId,
+		dashboardWarnings,
+	] );
 
 	/**
 	 * Copy diagnostic text to clipboard
@@ -419,6 +440,51 @@ const StatusTab = ( { settingsData } ) => {
 											'Not set',
 											'pressprimer-assignment'
 										) }
+								</td>
+							</tr>
+							<tr>
+								<th>
+									{ __(
+										'Dashboard page',
+										'pressprimer-assignment'
+									) }
+								</th>
+								<td>
+									{ ! dashboardPageId &&
+										__(
+											'Not set',
+											'pressprimer-assignment'
+										) }
+									{ dashboardPage && (
+										<a
+											href={ dashboardPage.viewUrl }
+											target="_blank"
+											rel="noopener noreferrer"
+										>
+											{ getPageLabel( dashboardPage ) }
+										</a>
+									) }{ ' ' }
+									{ dashboardPageId > 0 &&
+										! dashboardWarnings.length && (
+											<Tag
+												icon={ <CheckCircleOutlined /> }
+												color="success"
+											>
+												{ __(
+													'OK',
+													'pressprimer-assignment'
+												) }
+											</Tag>
+										) }
+									{ dashboardWarnings.map( ( warning ) => (
+										<div
+											key={ warning }
+											className="ppa-status-warning"
+										>
+											<ExclamationCircleOutlined />{ ' ' }
+											{ warning }
+										</div>
+									) ) }
 								</td>
 							</tr>
 							{ systemInfo.addonVersions?.educator && (

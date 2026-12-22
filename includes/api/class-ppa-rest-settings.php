@@ -104,10 +104,13 @@ class PressPrimer_Assignment_REST_Settings {
 		// Include the active theme from its separate option.
 		$settings['appearance_theme'] = get_option( 'pressprimer_assignment_frontend_theme', 'default' );
 
+		$settings = array_merge( $settings, PressPrimer_Assignment_Admin_Settings::get_dashboard_settings() );
+
 		return new WP_REST_Response(
 			[
-				'success'  => true,
-				'settings' => $settings,
+				'success'   => true,
+				'settings'  => $settings,
+				'dashboard' => PressPrimer_Assignment_Admin_Settings::get_dashboard_data(),
 			],
 			200
 		);
@@ -120,12 +123,21 @@ class PressPrimer_Assignment_REST_Settings {
 	 *
 	 * @since 1.0.0
 	 *
+	 * @since 3.0.0 Accepts dashboard_page_id and dashboard_width.
+	 *
 	 * @param WP_REST_Request $request Request object.
-	 * @return WP_REST_Response Response object.
+	 * @return WP_REST_Response|WP_Error Response object, or an error when a dashboard setting is invalid.
 	 */
 	public function update_settings( $request ) {
 		$data     = $request->get_json_params();
 		$existing = get_option( PressPrimer_Assignment_Admin_Settings::OPTION_NAME, [] );
+
+		// Checked first, so an invalid value saves nothing.
+		$dashboard = $this->get_sent_dashboard_settings( $data );
+
+		if ( is_wp_error( $dashboard ) ) {
+			return $dashboard;
+		}
 
 		$sanitized = [];
 
@@ -322,6 +334,20 @@ class PressPrimer_Assignment_REST_Settings {
 
 		update_option( PressPrimer_Assignment_Admin_Settings::OPTION_NAME, $merged );
 
+		// The dashboard's settings have their own options.
+		$previous = PressPrimer_Assignment_Admin_Settings::get_dashboard_settings();
+
+		if ( isset( $dashboard['dashboard_page_id'] ) ) {
+			update_option( PressPrimer_Assignment_Shell::PAGE_OPTION, $dashboard['dashboard_page_id'] );
+		}
+
+		if ( isset( $dashboard['dashboard_width'] ) ) {
+			update_option( PressPrimer_Assignment_Shell::WIDTH_OPTION, $dashboard['dashboard_width'] );
+		}
+
+		$changed_keys = array_merge( $changed_keys, array_keys( array_diff_assoc( $dashboard, $previous ) ) );
+		$merged       = array_merge( $merged, $previous, $dashboard );
+
 		// Fire audit log event if any settings actually changed.
 		if ( ! empty( $changed_keys ) ) {
 			/**
@@ -365,6 +391,46 @@ class PressPrimer_Assignment_REST_Settings {
 			],
 			200
 		);
+	}
+
+	/**
+	 * Get the dashboard settings that were sent, checked
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array|null $data Request data.
+	 * @return array|WP_Error The sent ones, or an error when one is invalid.
+	 */
+	private function get_sent_dashboard_settings( $data ) {
+		$sent = [];
+
+		if ( isset( $data['dashboard_page_id'] ) ) {
+			$page_id = is_numeric( $data['dashboard_page_id'] ) ? (int) $data['dashboard_page_id'] : -1;
+
+			if ( 0 !== $page_id && ( $page_id < 0 || 'page' !== get_post_type( $page_id ) ) ) {
+				return new WP_Error(
+					'invalid_dashboard_page',
+					__( 'The dashboard page doesn’t exist. Choose another page.', 'pressprimer-assignment' ),
+					[ 'status' => 400 ]
+				);
+			}
+
+			$sent['dashboard_page_id'] = $page_id;
+		}
+
+		if ( isset( $data['dashboard_width'] ) ) {
+			if ( ! in_array( $data['dashboard_width'], PressPrimer_Assignment_Shell::WIDTHS, true ) ) {
+				return new WP_Error(
+					'invalid_dashboard_width',
+					__( 'The dashboard width isn’t valid.', 'pressprimer-assignment' ),
+					[ 'status' => 400 ]
+				);
+			}
+
+			$sent['dashboard_width'] = $data['dashboard_width'];
+		}
+
+		return $sent;
 	}
 
 	/**

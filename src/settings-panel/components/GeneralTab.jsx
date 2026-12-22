@@ -10,6 +10,7 @@
 import { useMemo } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { Form, InputNumber, Select, Typography } from 'antd';
+import DashboardSection from './DashboardSection';
 
 const { Title, Paragraph } = Typography;
 
@@ -20,8 +21,16 @@ const { Title, Paragraph } = Typography;
  * @param {Object}   props.settings      Current settings.
  * @param {Function} props.updateSetting Function to update a setting.
  * @param {Object}   props.settingsData  Full settings data from PHP.
+ * @param {Object}   props.dashboard     Dashboard page data.
+ * @param {Function} props.onPageCreated Called with a created dashboard page.
  */
-const GeneralTab = ( { settings, updateSetting, settingsData } ) => {
+const GeneralTab = ( {
+	settings,
+	updateSetting,
+	settingsData,
+	dashboard,
+	onPageCreated,
+} ) => {
 	const pageOptions = useMemo( () => {
 		const pages = settingsData.pages || [];
 		return [
@@ -38,6 +47,13 @@ const GeneralTab = ( { settings, updateSetting, settingsData } ) => {
 
 	return (
 		<div>
+			<DashboardSection
+				settings={ settings }
+				updateSetting={ updateSetting }
+				dashboard={ dashboard }
+				onPageCreated={ onPageCreated }
+			/>
+
 			{ /* Page Mapping Section */ }
 			<div className="ppa-settings-section">
 				<Title level={ 4 } className="ppa-settings-section-title">
@@ -45,7 +61,7 @@ const GeneralTab = ( { settings, updateSetting, settingsData } ) => {
 				</Title>
 				<Paragraph className="ppa-settings-section-description">
 					{ __(
-						'Select which pages contain assignment shortcodes. A "My Submissions" page is created automatically on activation.',
+						'Select which pages contain assignment shortcodes.',
 						'pressprimer-assignment'
 					) }
 				</Paragraph>
@@ -57,7 +73,7 @@ const GeneralTab = ( { settings, updateSetting, settingsData } ) => {
 							'pressprimer-assignment'
 						) }
 						help={ __(
-							'Page containing the [pressprimer_assignment_my_submissions] shortcode. Used in email links so students can view their submissions.',
+							'Page containing the [pressprimer_assignment_my_submissions] shortcode. Learner emails link to the dashboard when one is set, and to this page otherwise.',
 							'pressprimer-assignment'
 						) }
 					>
