@@ -1008,6 +1008,28 @@ class PressPrimer_Assignment_TutorLMS {
 					continue;
 				}
 
+				// Tutor LMS itself completes lessons only for enrolled learners.
+				$course_id = $this->get_course_id_for_lesson( $lesson->ID );
+
+				if ( ! $course_id || ! tutor_utils()->is_enrolled( $course_id, $submission->user_id ) ) {
+					/** This action is documented in includes/integrations/class-ppa-lifterlms.php */
+					do_action(
+						'pressprimer_assignment_log_event',
+						'lms.completion_skipped',
+						'submission',
+						$submission_id,
+						[
+							'lms'           => 'tutorlms',
+							'reason'        => $course_id ? 'not_enrolled' : 'no_course',
+							'object_id'     => $lesson->ID,
+							'user_id'       => $submission->user_id,
+							'assignment_id' => $submission->assignment_id,
+							'score'         => $score,
+						]
+					);
+					continue;
+				}
+
 				$this->mark_lesson_complete( $lesson->ID, $submission->user_id );
 			}
 		}
@@ -1102,22 +1124,15 @@ class PressPrimer_Assignment_TutorLMS {
 	 * @return int|null Course ID or null.
 	 */
 	private function get_course_id_for_lesson( $lesson_id ) {
-		// TutorLMS stores course ID in post meta.
-		$course_id = get_post_meta( $lesson_id, '_tutor_course_id_for_lesson', true );
+		// Tutor LMS's own lookup follows the lesson's topic. The post meta is a
+		// fallback only: it goes stale when a lesson is copied or moved.
+		$course_id = (int) tutor_utils()->get_course_id_by_lesson( $lesson_id );
 
-		if ( $course_id ) {
-			return (int) $course_id;
+		if ( ! $course_id ) {
+			$course_id = (int) get_post_meta( $lesson_id, '_tutor_course_id_for_lesson', true );
 		}
 
-		// Try TutorLMS function.
-		if ( function_exists( 'tutor_utils' ) ) {
-			$utils = tutor_utils();
-			if ( method_exists( $utils, 'get_course_id_by_lesson' ) ) {
-				return $utils->get_course_id_by_lesson( $lesson_id );
-			}
-		}
-
-		return null;
+		return $course_id ? $course_id : null;
 	}
 
 	/**
@@ -1139,35 +1154,18 @@ class PressPrimer_Assignment_TutorLMS {
 			return true;
 		}
 
-		// Admins and course instructors always have access.
-		if ( current_user_can( 'manage_options' ) ) {
-			return true;
-		}
-
-		if ( function_exists( 'tutor_utils' ) ) {
-			$utils = tutor_utils();
-
-			// Check if user is an instructor for this course.
-			if ( method_exists( $utils, 'is_instructor_of_this_course' ) ) {
-				if ( $utils->is_instructor_of_this_course( $user_id, $course_id ) ) {
-					return true;
-				}
-			}
-
-			// Check enrollment (includes completed courses — enrollment record
-			// keeps post_status='completed' even after course completion).
-			if ( method_exists( $utils, 'is_enrolled' ) ) {
-				if ( $utils->is_enrolled( $course_id, $user_id ) ) {
-					return true;
-				}
-			}
-		}
-
 		if ( ! $user_id ) {
 			return false;
 		}
 
-		return true; // Default to allowing if we can't check.
+		// Admins and course instructors always have access.
+		if ( user_can( $user_id, 'manage_options' ) || tutor_utils()->is_instructor_of_this_course( $user_id, $course_id ) ) {
+			return true;
+		}
+
+		// Includes completed courses. Tutor LMS 4 serves is_enrolled() through
+		// __call(), so method_exists() reports it missing: call it directly.
+		return (bool) tutor_utils()->is_enrolled( $course_id, $user_id );
 	}
 
 	/**

@@ -882,6 +882,39 @@ class PressPrimer_Assignment_LifterLMS {
 				continue;
 			}
 
+			// LifterLMS completes a lesson for anyone it's asked to, so check first.
+			$course_id = (int) llms_get_post( $lesson )->get( 'parent_course' );
+
+			if ( ! $this->is_user_enrolled( (int) $submission->user_id, $course_id ) ) {
+				/**
+				 * Fire audit log event for an LMS completion that was skipped.
+				 *
+				 * The data's 'reason' is 'not_enrolled' or 'no_course'.
+				 *
+				 * @since 3.0.0
+				 *
+				 * @param string $event_type  Event identifier.
+				 * @param string $object_type Object type affected.
+				 * @param int    $object_id   Object ID.
+				 * @param array  $data        Additional context.
+				 */
+				do_action(
+					'pressprimer_assignment_log_event',
+					'lms.completion_skipped',
+					'submission',
+					$submission_id,
+					[
+						'lms'           => 'lifterlms',
+						'reason'        => $course_id ? 'not_enrolled' : 'no_course',
+						'object_id'     => $lesson->ID,
+						'user_id'       => $submission->user_id,
+						'assignment_id' => $submission->assignment_id,
+						'score'         => $score,
+					]
+				);
+				continue;
+			}
+
 			$this->mark_lesson_complete( $lesson->ID, (int) $submission->user_id );
 
 			/**
