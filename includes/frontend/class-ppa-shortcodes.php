@@ -98,7 +98,11 @@ class PressPrimer_Assignment_Shortcodes {
 	 *
 	 * Usage: [pressprimer_assignment id="123"]
 	 *
+	 * With show_submission_form="false" it shows the assignment and the
+	 * user's status, grade and feedback, never a form.
+	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Added show_submission_form.
 	 *
 	 * @param array  $atts    Shortcode attributes.
 	 * @param string $content Shortcode content (unused).
@@ -106,12 +110,13 @@ class PressPrimer_Assignment_Shortcodes {
 	 */
 	public function render_assignment( $atts, $content = '' ) {
 		$defaults = [
-			'id'                => 0,
-			'show_description'  => 'true',
-			'show_instructions' => 'true',
-			'show_max_points'   => 'true',
-			'show_file_info'    => 'true',
-			'show_late_policy'  => 'true',
+			'id'                   => 0,
+			'show_description'     => 'true',
+			'show_instructions'    => 'true',
+			'show_max_points'      => 'true',
+			'show_file_info'       => 'true',
+			'show_late_policy'     => 'true',
+			'show_submission_form' => 'true',
 		];
 
 		$atts = shortcode_atts( $defaults, $atts, 'pressprimer_assignment' );

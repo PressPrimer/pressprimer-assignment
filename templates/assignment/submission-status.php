@@ -17,6 +17,7 @@
  * @var string                                      $grader_display_name      Grader's display name (empty if unavailable).
  * @var bool                                        $can_resubmit             Whether resubmission is allowed.
  * @var int                                         $resubmissions_remaining  Number of resubmissions left.
+ * @var array|null                                  $submission_lock          Lock shown in place of the resubmit section, or null.
  * @var array                                       $previous_submissions     Previous submissions array.
  * @var bool                                        $show_react_viewer        Whether the inline React viewer is mounted (graded/returned only).
  * @var PressPrimer_Assignment_Assignment_Renderer  $this                     Renderer instance.
@@ -287,6 +288,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 				<?php esc_html_e( 'Submit Again', 'pressprimer-assignment' ); ?>
 			</button>
 		</div>
+	<?php elseif ( $submission_lock ) : ?>
+		<?php echo wp_kses( $this->render_lock_notice( $submission_lock ), $this->get_allowed_html() ); ?>
 	<?php endif; ?>
 
 	<?php if ( ! empty( $previous_submissions ) ) : ?>

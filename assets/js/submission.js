@@ -864,7 +864,7 @@
 		 */
 		showError( message, $container ) {
 			const $error = $( '<div>' )
-				.addClass( 'ppa-upload-error' )
+				.addClass( 'ppa-notice ppa-notice-error ppa-upload-error' )
 				.attr( 'role', 'alert' )
 				.text( message )
 				.hide();

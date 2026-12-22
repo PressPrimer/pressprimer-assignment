@@ -1001,6 +1001,28 @@
 	line-height: 1.5;
 }
 
+/* Error below the upload zone or text editor. Reuses .ppa-notice-error. */
+.ppa-upload-error {
+	margin-top: var(--ppa-space-md);
+	margin-bottom: 0;
+	font-size: 0.875rem;
+}
+
+/* Lock message in place of the resubmit section. Reuses .ppa-notice-info. */
+.ppa-lock-notice {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ppa-space-md);
+	flex-wrap: wrap;
+	margin-top: var(--ppa-space-lg);
+}
+
+.ppa-lock-notice .ppa-notice-message {
+	flex: 1 1 240px;
+	margin: 0;
+}
+
 /* Due date + late policy notice (2.2). Container reuses .ppa-notice
    .ppa-notice-info (RTL border flip and print handling come with it). */
 .ppa-late-policy .ppa-late-policy-due {
@@ -1182,6 +1204,44 @@
 .ppa-register-prompt a:hover {
 	color: var(--ppa-primary-dark);
 	text-decoration: underline;
+}
+
+/* ==========================================================================
+   Locked Assignment
+   ========================================================================== */
+
+.ppa-restriction-placeholder {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--ppa-space-lg);
+	padding: var(--ppa-space-2xl);
+	background: var(--ppa-background-gray);
+	border: 2px solid var(--ppa-border);
+	border-radius: var(--ppa-radius-xl);
+	text-align: center;
+	width: 100%;
+	max-width: 600px;
+	margin: 0 auto;
+}
+
+.ppa-restriction-placeholder__icon {
+	font-size: 3rem;
+	line-height: 1;
+	opacity: 0.8;
+}
+
+.ppa-restriction-placeholder__title {
+	font-size: 1.25rem;
+	font-weight: 600;
+	color: var(--ppa-text);
+	line-height: 1.4;
+}
+
+.ppa-restriction-placeholder__message {
+	font-size: 1.125rem;
+	color: var(--ppa-text);
+	line-height: 1.7;
 }
 
 /* ==========================================================================
@@ -1971,6 +2031,13 @@
 		border: 1px solid #000;
 	}
 
+	.ppa-restriction-placeholder,
+	.ppa-assignment .ppa-notice.ppa-lock-notice {
+		page-break-inside: avoid;
+		background: none;
+		border: 1px solid #000;
+	}
+
 	.ppa-feedback {
 		page-break-inside: avoid;
 	}
@@ -2014,6 +2081,11 @@
 [dir="rtl"] .ppa-my-submissions {
 	direction: rtl;
 	text-align: right;
+}
+
+/* Locked assignment stays centered */
+[dir="rtl"] .ppa-restriction-placeholder {
+	text-align: center;
 }
 
 /* Notice borders flip for RTL */

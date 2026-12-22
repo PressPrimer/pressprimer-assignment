@@ -371,7 +371,7 @@ class PressPrimer_Assignment_Submission_Gate {
 	 * @param int $assignment_id Assignment ID.
 	 * @return int Submission number, or 0 when nothing was submitted.
 	 */
-	private static function get_latest_submission_number( $user_id, $assignment_id ) {
+	public static function get_latest_submission_number( $user_id, $assignment_id ) {
 		global $wpdb;
 
 		$table = $wpdb->prefix . 'ppa_submissions';

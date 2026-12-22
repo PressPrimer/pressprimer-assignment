@@ -687,7 +687,20 @@ class PressPrimer_Assignment_LearnDash {
 					$restriction_message = __( 'Complete all topics in this lesson to unlock the assignment.', 'pressprimer-assignment' );
 				}
 
-				return $this->render_restriction_placeholder( $assignment->title, $restriction_message );
+				$frontend = new PressPrimer_Assignment_Frontend();
+				$frontend->enqueue_assets();
+
+				$renderer = new PressPrimer_Assignment_Assignment_Renderer();
+
+				return $renderer->render_lock_placeholder(
+					$assignment,
+					[
+						'title'        => '',
+						'message'      => $restriction_message,
+						'unlock_url'   => '',
+						'unlock_label' => '',
+					]
+				);
 			}
 		}
 
@@ -1330,87 +1343,5 @@ class PressPrimer_Assignment_LearnDash {
 				'success' => true,
 			]
 		);
-	}
-
-	/**
-	 * Render the restriction placeholder for locked assignments
-	 *
-	 * Shows a lock icon, assignment title, and restriction message.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param string $assignment_title    Assignment title.
-	 * @param string $restriction_message Message to display.
-	 * @return string HTML output.
-	 */
-	private function render_restriction_placeholder( $assignment_title, $restriction_message ) {
-		// Enqueue styles for the restriction placeholder.
-		$this->enqueue_restriction_placeholder_styles();
-
-		ob_start();
-		?>
-		<div class="ppa-restriction-placeholder">
-			<div class="ppa-restriction-placeholder__icon" aria-hidden="true">&#x1f512;</div>
-			<div class="ppa-restriction-placeholder__title"><?php echo esc_html( $assignment_title ); ?></div>
-			<div class="ppa-restriction-placeholder__message">
-				<?php echo esc_html( $restriction_message ); ?>
-			</div>
-		</div>
-		<?php
-		return ob_get_clean();
-	}
-
-	/**
-	 * Enqueue styles for the restriction placeholder
-	 *
-	 * @since 1.0.0
-	 */
-	private function enqueue_restriction_placeholder_styles() {
-		static $styles_enqueued = false;
-
-		if ( $styles_enqueued ) {
-			return;
-		}
-
-		$styles_enqueued = true;
-
-		// Register a minimal handle so wp_add_inline_style has something to attach to.
-		wp_register_style( 'ppa-restriction-placeholder', false, [], PRESSPRIMER_ASSIGNMENT_VERSION );
-		wp_enqueue_style( 'ppa-restriction-placeholder' );
-
-		$inline_css = '
-			.ppa-restriction-placeholder {
-				display: flex;
-				flex-direction: column;
-				align-items: center;
-				gap: 1.5rem;
-				padding: 3rem;
-				background: #f9fafb;
-				border: 2px solid #e5e7eb;
-				border-radius: 1rem;
-				text-align: center;
-				width: 100%;
-				max-width: 600px;
-				margin: 24px auto;
-				box-sizing: border-box;
-			}
-			.ppa-restriction-placeholder__icon {
-				font-size: 3rem;
-				line-height: 1;
-				opacity: 0.8;
-			}
-			.ppa-restriction-placeholder__title {
-				font-size: 1.25rem;
-				font-weight: 600;
-				color: #1f2937;
-				line-height: 1.4;
-			}
-			.ppa-restriction-placeholder__message {
-				font-size: 1.125rem;
-				color: #1f2937;
-				line-height: 1.7;
-			}
-		';
-		wp_add_inline_style( 'ppa-restriction-placeholder', $inline_css );
 	}
 }

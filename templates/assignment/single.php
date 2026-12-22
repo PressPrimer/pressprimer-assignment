@@ -14,6 +14,7 @@
  * @var PressPrimer_Assignment_Submission|null      $user_submission Current user submission or null.
  * @var bool                                        $can_submit      Whether user can submit.
  * @var bool                                        $can_resubmit    Whether user can resubmit.
+ * @var bool                                        $show_submission_form Whether the submission form may show.
  * @var bool                                        $is_logged_in    Whether user is logged in.
  * @var array                                       $display         Display options.
  * @var string                                      $theme_class     Theme CSS class.
@@ -210,6 +211,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 			 */
 			do_action( 'pressprimer_assignment_after_submission_form', $assignment );
 			?>
+
+		<?php elseif ( ! $show_submission_form ) : ?>
+
+			<div class="ppa-notice ppa-notice-info" role="status">
+				<p class="ppa-notice-message">
+					<?php esc_html_e( 'You haven\'t submitted this assignment yet.', 'pressprimer-assignment' ); ?>
+				</p>
+			</div>
 
 		<?php else : ?>
 

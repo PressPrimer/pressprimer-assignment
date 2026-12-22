@@ -26,6 +26,22 @@ if ( ! defined( 'ABSPATH' ) ) {
 class PressPrimer_Assignment_Assignment_Renderer {
 
 	/**
+	 * Lock on the assignment being rendered, or null
+	 *
+	 * @since 3.0.0
+	 * @var array|null
+	 */
+	private $submission_lock = null;
+
+	/**
+	 * Whether the submission form may show in this render
+	 *
+	 * @since 3.0.0
+	 * @var bool
+	 */
+	private $show_submission_form = true;
+
+	/**
 	 * Get allowed HTML tags for assignment output
 	 *
 	 * Returns an array of allowed HTML tags and attributes for use with wp_kses().
@@ -177,10 +193,11 @@ class PressPrimer_Assignment_Assignment_Renderer {
 	 */
 	public function render( $assignment, $display = [] ) {
 		$defaults = [
-			'show_description'  => true,
-			'show_instructions' => true,
-			'show_max_points'   => true,
-			'show_file_info'    => true,
+			'show_description'     => true,
+			'show_instructions'    => true,
+			'show_max_points'      => true,
+			'show_file_info'       => true,
+			'show_submission_form' => true,
 		];
 
 		$display = wp_parse_args( $display, $defaults );
@@ -194,6 +211,18 @@ class PressPrimer_Assignment_Assignment_Renderer {
 		$user_submission = null;
 		$can_submit      = false;
 		$can_resubmit    = false;
+
+		// The lock doesn't apply to an administrator's preview of a draft.
+		$show_submission_form       = ! empty( $display['show_submission_form'] );
+		$this->show_submission_form = $show_submission_form;
+		$this->submission_lock      = $assignment->accepts_submissions()
+			? PressPrimer_Assignment_Submission_Gate::get_lock( $assignment, $user_id )
+			: null;
+
+		// With nothing submitted yet, the lock replaces the assignment.
+		if ( $this->submission_lock && 0 === PressPrimer_Assignment_Submission_Gate::get_latest_submission_number( $user_id, $assignment->id ) ) {
+			return $this->render_lock_placeholder( $assignment, $this->submission_lock );
+		}
 
 		if ( $is_logged_in ) {
 			// Check if a specific submission was requested (e.g., from My Submissions "View" link).
@@ -209,8 +238,15 @@ class PressPrimer_Assignment_Assignment_Renderer {
 				$user_submission = $this->get_user_submission( $assignment->id, $user_id );
 			}
 
-			$can_submit   = $this->can_user_submit( $assignment, $user_id, $user_submission );
-			$can_resubmit = $this->can_user_resubmit( $assignment, $user_id, $user_submission );
+			if ( $this->is_form_hidden() ) {
+				// A draft only shows through the form, so show the latest submitted work instead.
+				if ( $user_submission && PressPrimer_Assignment_Submission::STATUS_DRAFT === $user_submission->status ) {
+					$user_submission = $this->get_latest_submitted( $assignment->id, $user_id );
+				}
+			} else {
+				$can_submit   = $this->can_user_submit( $assignment, $user_id, $user_submission );
+				$can_resubmit = $this->can_user_resubmit( $assignment, $user_id, $user_submission );
+			}
 		}
 
 		// Brand filter values — available in templates for white-label support.
@@ -274,6 +310,73 @@ class PressPrimer_Assignment_Assignment_Renderer {
 		$html = apply_filters( 'pressprimer_assignment_render_output', $html, $assignment, $display );
 
 		return wp_kses( $html, $this->get_allowed_html() );
+	}
+
+	/**
+	 * Render the placeholder shown instead of a locked assignment
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
+	 * @param array                             $lock       Lock from the submission gate.
+	 * @return string Rendered HTML.
+	 */
+	public function render_lock_placeholder( $assignment, $lock ) {
+		$theme_class = 'ppa-theme-' . sanitize_html_class( $this->resolve_theme( $assignment ) );
+		$title       = '' !== $lock['title'] ? $lock['title'] : $assignment->title;
+
+		ob_start();
+		?>
+		<div class="ppa-assignment <?php echo esc_attr( $theme_class ); ?>">
+			<div class="ppa-restriction-placeholder">
+				<div class="ppa-restriction-placeholder__icon" aria-hidden="true">&#x1f512;</div>
+				<div class="ppa-restriction-placeholder__title"><?php echo esc_html( $title ); ?></div>
+				<div class="ppa-restriction-placeholder__message"><?php echo esc_html( $lock['message'] ); ?></div>
+				<?php echo wp_kses( $this->render_unlock_link( $lock ), $this->get_allowed_html() ); ?>
+			</div>
+		</div>
+		<?php
+		return ob_get_clean();
+	}
+
+	/**
+	 * Render the lock message shown in place of the resubmission form
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array $lock Lock from the submission gate.
+	 * @return string Rendered HTML.
+	 */
+	public function render_lock_notice( $lock ) {
+		ob_start();
+		?>
+		<div class="ppa-notice ppa-notice-info ppa-lock-notice">
+			<p class="ppa-notice-message">
+				<span aria-hidden="true">&#x1f512;</span>
+				<?php echo esc_html( $lock['message'] ); ?>
+			</p>
+			<?php echo wp_kses( $this->render_unlock_link( $lock ), $this->get_allowed_html() ); ?>
+		</div>
+		<?php
+		return ob_get_clean();
+	}
+
+	/**
+	 * Render the link to where a lock can be cleared
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array $lock Lock from the submission gate.
+	 * @return string Rendered HTML, or '' when the lock has no link.
+	 */
+	private function render_unlock_link( $lock ) {
+		if ( '' === $lock['unlock_url'] ) {
+			return '';
+		}
+
+		$label = '' !== $lock['unlock_label'] ? $lock['unlock_label'] : __( 'Continue', 'pressprimer-assignment' );
+
+		return '<a href="' . esc_url( $lock['unlock_url'] ) . '" class="ppa-button ppa-button-secondary">' . esc_html( $label ) . '</a>';
 	}
 
 	/**
@@ -483,6 +586,13 @@ class PressPrimer_Assignment_Assignment_Renderer {
 		// Check resubmission.
 		$can_resubmit            = $this->can_user_resubmit( $assignment, $submission->user_id, $submission );
 		$resubmissions_remaining = 0;
+		$submission_lock         = null;
+
+		// Where the learner could resubmit, a lock shows its message instead.
+		if ( $can_resubmit && $this->is_form_hidden() ) {
+			$can_resubmit    = false;
+			$submission_lock = $this->show_submission_form ? $this->submission_lock : null;
+		}
 
 		if ( $can_resubmit && $assignment->allow_resubmission ) {
 			if ( 0 === (int) $assignment->max_resubmissions ) {
@@ -807,6 +917,41 @@ class PressPrimer_Assignment_Assignment_Renderer {
 	}
 
 	/**
+	 * Get the user's latest submission that isn't a draft
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $assignment_id Assignment ID.
+	 * @param int $user_id       User ID.
+	 * @return PressPrimer_Assignment_Submission|null Submission or null.
+	 */
+	private function get_latest_submitted( $assignment_id, $user_id ) {
+		$submissions = PressPrimer_Assignment_Submission::find(
+			[
+				'where' => [
+					'assignment_id'     => $assignment_id,
+					'user_id'           => $user_id,
+					'submission_number' => PressPrimer_Assignment_Submission_Gate::get_latest_submission_number( $user_id, $assignment_id ),
+				],
+				'limit' => 1,
+			]
+		);
+
+		return ! empty( $submissions ) ? $submissions[0] : null;
+	}
+
+	/**
+	 * Check whether this render leaves out the submission form
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return bool True when the assignment is locked or shown status-only.
+	 */
+	private function is_form_hidden() {
+		return null !== $this->submission_lock || ! $this->show_submission_form;
+	}
+
+	/**
 	 * Get a specific submission by ID
 	 *
 	 * Validates that the submission belongs to the given assignment and user
@@ -1024,7 +1169,8 @@ class PressPrimer_Assignment_Assignment_Renderer {
 	 * Check if current user has a draft submission for an assignment
 	 *
 	 * Used by the single template to prioritize showing the form
-	 * when a draft exists alongside a completed submission.
+	 * when a draft exists alongside a completed submission. A draft has
+	 * nowhere to show when the form is hidden, so it doesn't count then.
 	 *
 	 * @since 1.0.0
 	 *
@@ -1032,6 +1178,10 @@ class PressPrimer_Assignment_Assignment_Renderer {
 	 * @return bool True if user has an active draft.
 	 */
 	public function has_draft( $assignment_id ) {
+		if ( $this->is_form_hidden() ) {
+			return false;
+		}
+
 		$text_draft = $this->get_text_draft( $assignment_id );
 		if ( $text_draft ) {
 			return true;
