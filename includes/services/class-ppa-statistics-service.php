@@ -139,17 +139,18 @@ class PressPrimer_Assignment_Statistics_Service {
 	}
 
 	/**
-	 * Build the submission filter for a teacher's statistics
+	 * Build the submission filter for a user's statistics
 	 *
-	 * The access service's scope: every submission on the assignments the
-	 * teacher created, plus their own students' submissions on assignments
-	 * shared with them. Written against the `s` alias without joining the
-	 * assignments table.
+	 * The access service's scope: for a teacher, every submission on the
+	 * assignments they created, plus their own students' submissions on
+	 * assignments shared with them; for an administrator, every submission
+	 * less any add-on conditions. Written against the `s` alias without
+	 * joining the assignments table.
 	 *
 	 * @since 2.2.4
 	 * @since 3.0.0 Uses the access service; never null.
 	 *
-	 * @param int $author_id Teacher's user ID.
+	 * @param int $author_id User ID.
 	 * @return array {
 	 *     @type string $0 Filter SQL starting with " AND ", with placeholders.
 	 *     @type array  $1 Values for the placeholders.
@@ -166,6 +167,25 @@ class PressPrimer_Assignment_Statistics_Service {
 		}
 
 		return [ ' AND (' . $scope['sql'] . ')', $scope['args'] ];
+	}
+
+	/**
+	 * Build the submission filter for a statistics query
+	 *
+	 * Teachers get get_teacher_filter(). Administrators (no author) see
+	 * every submission, but conditions added through
+	 * pressprimer_assignment_submission_scope_conditions still apply, as on
+	 * every list. Results are cached once for all administrators, so those
+	 * conditions mustn't depend on which administrator asks.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int|null $author_id Teacher's user ID, or null for the current
+	 *                            user, who has manage_all.
+	 * @return array Same as get_teacher_filter().
+	 */
+	private function get_scope_filter( $author_id ) {
+		return $this->get_teacher_filter( $author_id ? $author_id : get_current_user_id() );
 	}
 
 	/**
@@ -192,15 +212,8 @@ class PressPrimer_Assignment_Statistics_Service {
 		$assignments_table = $wpdb->prefix . 'ppa_assignments';
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
 
-		// Build assignment filter.
-		// A harmless placeholder for unfiltered (manage_all) queries: these
-		// have no other values, and prepare() requires one.
-		$assignment_filter = ' AND 1 = %d';
-		$assignment_params = [ 1 ];
-
-		if ( $author_id ) {
-			list( $assignment_filter, $assignment_params ) = $this->get_teacher_filter( $author_id );
-		}
+		// Build the submission filter (always carries a placeholder).
+		list( $assignment_filter, $assignment_params ) = $this->get_scope_filter( $author_id );
 
 		// Total submissions (non-draft).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -326,7 +339,6 @@ class PressPrimer_Assignment_Statistics_Service {
 		// Author filtering: a teacher's own assignments plus the ones shared
 		// with them, counted over the submissions the access service's scope
 		// lets them see (their own students' only, on shared ones).
-		$join_scope = '';
 		if ( $args['author_id'] ) {
 			$author_id  = absint( $args['author_id'] );
 			$shared_ids = PressPrimer_Assignment_Access_Service::get_shared_assignment_ids( $author_id );
@@ -339,12 +351,14 @@ class PressPrimer_Assignment_Statistics_Service {
 			} else {
 				$where[] = $wpdb->prepare( 'a.author_id = %d', $author_id );
 			}
-
-			$scope = PressPrimer_Assignment_Access_Service::submission_scope_sql( $author_id, 's', 'a' );
-
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The scope is built with placeholders.
-			$join_scope = $scope['args'] ? $wpdb->prepare( " AND ({$scope['sql']})", $scope['args'] ) : " AND ({$scope['sql']})";
 		}
+
+		// Administrators (no author) count every submission, less any
+		// add-on scope conditions; see get_scope_filter().
+		$scope = PressPrimer_Assignment_Access_Service::submission_scope_sql( $args['author_id'] ? absint( $args['author_id'] ) : get_current_user_id(), 's', 'a' );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The scope is built with placeholders.
+		$join_scope = $scope['args'] ? $wpdb->prepare( " AND ({$scope['sql']})", $scope['args'] ) : " AND ({$scope['sql']})";
 
 		// Search by title.
 		if ( ! empty( $args['search'] ) ) {
@@ -502,13 +516,8 @@ class PressPrimer_Assignment_Statistics_Service {
 			);
 		}
 
-		// --- Build assignment ID filter for submissions queries ---
-		$assignment_filter = '';
-		$assignment_params = [];
-
-		if ( $author_id ) {
-			list( $assignment_filter, $assignment_params ) = $this->get_teacher_filter( $author_id );
-		}
+		// --- Build the submission filter (always carries a placeholder) ---
+		list( $assignment_filter, $assignment_params ) = $this->get_scope_filter( $author_id );
 
 		// --- Recent submissions (7 days) ---
 		$recent_params = $assignment_params;
@@ -535,21 +544,14 @@ class PressPrimer_Assignment_Statistics_Service {
 		// --- Awaiting grading (submitted + grading status) ---
 		$awaiting_params = $assignment_params;
 
-		if ( $author_id ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$awaiting_grading = (int) $wpdb->get_var(
-				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from assignment IDs.
-				$wpdb->prepare(
-					"SELECT COUNT(*) FROM {$submissions_table} s WHERE s.status IN ('submitted', 'grading'){$assignment_filter}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix, filter built with placeholders.
-					$awaiting_params
-				)
-			);
-		} else {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$awaiting_grading = (int) $wpdb->get_var(
-				"SELECT COUNT(*) FROM {$submissions_table} s WHERE s.status IN ('submitted', 'grading')" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix.
-			);
-		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$awaiting_grading = (int) $wpdb->get_var(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from assignment IDs.
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$submissions_table} s WHERE s.status IN ('submitted', 'grading'){$assignment_filter}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix, filter built with placeholders.
+				$awaiting_params
+			)
+		);
 
 		// --- Graded in last 7 days ---
 		$graded_params   = [];
@@ -711,13 +713,8 @@ class PressPrimer_Assignment_Statistics_Service {
 		$end_date   = gmdate( 'Y-m-d' );
 		$start_date = gmdate( 'Y-m-d', time() - ( $days * DAY_IN_SECONDS ) );
 
-		// Build assignment filter.
-		$assignment_filter = '';
-		$assignment_params = [];
-
-		if ( $author_id ) {
-			list( $assignment_filter, $assignment_params ) = $this->get_teacher_filter( $author_id );
-		}
+		// Build the submission filter (always carries a placeholder).
+		list( $assignment_filter, $assignment_params ) = $this->get_scope_filter( $author_id );
 
 		$query_params   = [];
 		$query_params[] = $start_date;
@@ -799,13 +796,8 @@ class PressPrimer_Assignment_Statistics_Service {
 		$assignments_table = $wpdb->prefix . 'ppa_assignments';
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
 
-		// Build assignment filter.
-		$assignment_filter = '';
-		$assignment_params = [];
-
-		if ( $author_id ) {
-			list( $assignment_filter, $assignment_params ) = $this->get_teacher_filter( $author_id );
-		}
+		// Build the submission filter (always carries a placeholder).
+		list( $assignment_filter, $assignment_params ) = $this->get_scope_filter( $author_id );
 
 		$query_params   = $assignment_params;
 		$query_params[] = $per_page;
