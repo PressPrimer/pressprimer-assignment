@@ -106,12 +106,12 @@ const Dashboard = ( { initialData = {} } ) => {
 		}
 	}, [] );
 
-	// Get branding data from localized PHP data.
+	// Get branding data from localized PHP data. An empty logo means none.
 	const dashboardData = window.pressprimerAssignmentDashboardData || {};
 	const pluginUrl = dashboardData.pluginUrl || '';
 	const pluginName = dashboardData.pluginName || 'PressPrimer Assignment';
 	const dashboardLogo =
-		dashboardData.dashboardLogo ||
+		dashboardData.dashboardLogo ??
 		`${ pluginUrl }assets/images/PressPrimer-Logo-White.svg`;
 	const welcomeText =
 		dashboardData.welcomeText ||
@@ -125,11 +125,13 @@ const Dashboard = ( { initialData = {} } ) => {
 			{ /* Header */ }
 			<div className="ppa-dashboard-header">
 				<div className="ppa-dashboard-header-content">
-					<img
-						src={ dashboardLogo }
-						alt={ pluginName }
-						className="ppa-dashboard-logo"
-					/>
+					{ dashboardLogo && (
+						<img
+							src={ dashboardLogo }
+							alt={ pluginName }
+							className="ppa-dashboard-logo"
+						/>
+					) }
 					<p>{ welcomeText }</p>
 				</div>
 			</div>

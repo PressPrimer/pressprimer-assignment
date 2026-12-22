@@ -274,10 +274,10 @@ const Reports = () => {
 	// Combine: core reports + addon reports + coming soon.
 	const reports = [ ...coreReports, ...addonReports, comingSoonReport ];
 
-	// Get mascot from localized data.
+	// Get mascot from localized data. '' means no image.
 	const pluginUrl = window.pressprimerAssignmentReportsData?.pluginUrl || '';
 	const reportsMascot =
-		window.pressprimerAssignmentReportsData?.reportsMascot ||
+		window.pressprimerAssignmentReportsData?.reportsMascot ??
 		`${ pluginUrl }assets/images/reports-mascot.png`;
 
 	return (
@@ -293,11 +293,13 @@ const Reports = () => {
 						) }
 					</p>
 				</div>
-				<img
-					src={ reportsMascot }
-					alt=""
-					className="ppa-reports-header-mascot"
-				/>
+				{ reportsMascot && (
+					<img
+						src={ reportsMascot }
+						alt=""
+						className="ppa-reports-header-mascot"
+					/>
+				) }
 			</div>
 
 			{ /* Error Alert */ }

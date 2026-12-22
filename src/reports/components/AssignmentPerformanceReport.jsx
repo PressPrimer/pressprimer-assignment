@@ -210,10 +210,10 @@ const AssignmentPerformanceReport = () => {
 		},
 	];
 
-	// Get mascot from localized data.
+	// Get mascot from localized data. '' means no image.
 	const pluginUrl = window.pressprimerAssignmentReportsData?.pluginUrl || '';
 	const reportsMascot =
-		window.pressprimerAssignmentReportsData?.reportsMascot ||
+		window.pressprimerAssignmentReportsData?.reportsMascot ??
 		`${ pluginUrl }assets/images/reports-mascot.png`;
 
 	return (
@@ -245,11 +245,13 @@ const AssignmentPerformanceReport = () => {
 						) }
 					</p>
 				</div>
-				<img
-					src={ reportsMascot }
-					alt=""
-					className="ppa-reports-header-mascot"
-				/>
+				{ reportsMascot && (
+					<img
+						src={ reportsMascot }
+						alt=""
+						className="ppa-reports-header-mascot"
+					/>
+				) }
 			</div>
 
 			{ /* Error Alert */ }

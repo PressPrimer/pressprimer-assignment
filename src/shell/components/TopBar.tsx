@@ -22,7 +22,8 @@ export default function TopBar( {
 	onToggle: () => void;
 	buttonRef: Ref< HTMLButtonElement >;
 } ) {
-	const { logoUrl, productName, siteName } = branding;
+	const { logoUrl } = branding;
+	const name = branding.productName || branding.siteName;
 
 	return (
 		<div className="ppa-shell-topbar">
@@ -38,11 +39,7 @@ export default function TopBar( {
 				{ __( 'Menu', 'pressprimer-assignment' ) }
 			</button>
 			<span className="ppa-shell-topbar-name">
-				{ logoUrl ? (
-					<img src={ logoUrl } alt={ productName } />
-				) : (
-					productName || siteName
-				) }
+				{ logoUrl ? <img src={ logoUrl } alt={ name } /> : name }
 			</span>
 		</div>
 	);

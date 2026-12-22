@@ -36,7 +36,7 @@ export default function Sidebar( {
 	onNavigate,
 	onToggleCollapsed,
 }: SidebarProps ) {
-	const { logoUrl, productName } = branding;
+	const { logoUrl, productName, siteName } = branding;
 
 	// PHP sorted the screens by group, so the first of each gives the order.
 	const keys = [ ...new Set( screens.map( ( { group } ) => group ) ) ];
@@ -53,7 +53,7 @@ export default function Sidebar( {
 			{ ( logoUrl || productName ) && (
 				<div className="ppa-shell-brand">
 					{ logoUrl ? (
-						<img src={ logoUrl } alt={ productName } />
+						<img src={ logoUrl } alt={ productName || siteName } />
 					) : (
 						productName
 					) }

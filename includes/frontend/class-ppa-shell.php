@@ -264,13 +264,18 @@ class PressPrimer_Assignment_Shell {
 		// This handle only: an add-on's bundle keeps its own text domain.
 		wp_set_script_translations( self::HANDLE, 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
-		wp_enqueue_style( self::HANDLE, PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/style-shell.css', [], $asset['version'] );
-		wp_style_add_data( self::HANDLE, 'rtl', 'replace' );
+		wp_register_style( 'ppa-shell-base', PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/style-shell.css', [], $asset['version'] );
+		wp_style_add_data( 'ppa-shell-base', 'rtl', 'replace' );
 
 		// Its own handle: 'ppa-theme-*' must still load after submission.css
 		// when an assignment is on the page too.
 		$theme = self::get_theme();
-		wp_enqueue_style( 'ppa-shell-theme', PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/css/themes/' . $theme . '.css', [ self::HANDLE ], $version );
+		wp_register_style( 'ppa-shell-theme', PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/css/themes/' . $theme . '.css', [ 'ppa-shell-base' ], $version );
+
+		// The public handle has no file and comes last, so CSS that add-ons
+		// attach to it, or load after it, can change the theme's colors.
+		wp_register_style( self::HANDLE, false, [ 'ppa-shell-theme' ], $version );
+		wp_enqueue_style( self::HANDLE );
 
 		$overrides = ( new PressPrimer_Assignment_Frontend() )->get_appearance_css( [ $theme ] );
 		if ( $overrides ) {
@@ -514,16 +519,37 @@ class PressPrimer_Assignment_Shell {
 	/**
 	 * Get the dashboard's branding
 	 *
-	 * Empty by default: a learner's dashboard shows the site's name, not ours.
-	 *
 	 * @since 3.0.0
 	 *
 	 * @return array [ logoUrl, productName, siteName ].
 	 */
 	private static function get_branding() {
+		/**
+		 * Filters the dashboard's branding.
+		 *
+		 * Empty by default: a learner's dashboard shows the site's name, not ours.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param array $branding {
+		 *     @type string $logo_url     Logo, shown up to 32px high.
+		 *     @type string $product_name Name shown instead of the site's.
+		 * }
+		 */
+		$branding = apply_filters(
+			'pressprimer_assignment_shell_branding',
+			[
+				'logo_url'     => '',
+				'product_name' => '',
+			]
+		);
+
+		$logo_url     = is_array( $branding ) && isset( $branding['logo_url'] ) && is_string( $branding['logo_url'] ) ? $branding['logo_url'] : '';
+		$product_name = is_array( $branding ) && isset( $branding['product_name'] ) && is_string( $branding['product_name'] ) ? $branding['product_name'] : '';
+
 		return [
-			'logoUrl'     => '',
-			'productName' => '',
+			'logoUrl'     => esc_url_raw( $logo_url ),
+			'productName' => sanitize_text_field( $product_name ),
 			'siteName'    => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
 		];
 	}

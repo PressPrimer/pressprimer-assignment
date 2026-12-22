@@ -253,10 +253,10 @@ const SettingsPage = ( { settingsData = {} } ) => {
 	 */
 	const ActiveTabComponent = activeTabConfig?.component || null;
 
-	// Get the mascot image from localized data.
+	// Get the mascot image from localized data. '' means no image.
 	const pluginUrl = settingsData.pluginUrl || '';
 	const settingsMascot =
-		settingsData.settingsMascot ||
+		settingsData.settingsMascot ??
 		`${ pluginUrl }assets/images/construction-mascot.png`;
 
 	return (
@@ -277,11 +277,13 @@ const SettingsPage = ( { settingsData = {} } ) => {
 						) }
 					</p>
 				</div>
-				<img
-					src={ settingsMascot }
-					alt=""
-					className="ppa-settings-header-mascot"
-				/>
+				{ settingsMascot && (
+					<img
+						src={ settingsMascot }
+						alt=""
+						className="ppa-settings-header-mascot"
+					/>
+				) }
 			</div>
 
 			{ /* Main Layout */ }
