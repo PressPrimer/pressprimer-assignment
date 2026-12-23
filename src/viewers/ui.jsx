@@ -16,18 +16,43 @@ import {
 } from '@ant-design/icons';
 
 /**
+ * A link to a file. Its address has a nonce, which can be renewed while the
+ * page is open, so each use gets the address again.
+ *
+ * @param {Object}   props          Component props. Others go to the element.
+ * @param {Function} props.getHref  Returns the address.
+ * @param {*}        props.children Text.
+ */
+export const FileLink = ( { getHref, children, ...props } ) => {
+	const update = ( event ) => {
+		event.currentTarget.href = getHref();
+	};
+
+	return (
+		<a
+			{ ...props }
+			href={ getHref() }
+			onPointerDown={ update }
+			onClick={ update }
+		>
+			{ children }
+		</a>
+	);
+};
+
+/**
  * A button, or a link that looks like one
  *
- * @param {Object}  props             Component props. Others go to the element.
- * @param {*}       [props.icon]      Icon.
- * @param {string}  [props.href]      Address, for a link.
- * @param {boolean} [props.isPrimary] Whether it's the main action.
- * @param {boolean} [props.isLoading] Whether it's busy.
- * @param {*}       [props.children]  Text. Without it, give a title.
+ * @param {Object}   props             Component props. Others go to the element.
+ * @param {*}        [props.icon]      Icon.
+ * @param {Function} [props.getHref]   Returns the address, for a link to a file.
+ * @param {boolean}  [props.isPrimary] Whether it's the main action.
+ * @param {boolean}  [props.isLoading] Whether it's busy.
+ * @param {*}        [props.children]  Text. Without it, give a title.
  */
 export const Button = ( {
 	icon,
-	href,
+	getHref,
 	isPrimary = false,
 	isLoading = false,
 	children,
@@ -43,10 +68,10 @@ export const Button = ( {
 		isPrimary ? ' ppa-viewer-button-primary' : ''
 	}`;
 
-	return href ? (
-		<a { ...props } href={ href } className={ className }>
+	return getHref ? (
+		<FileLink { ...props } getHref={ getHref } className={ className }>
 			{ content }
-		</a>
+		</FileLink>
 	) : (
 		<button
 			type="button"

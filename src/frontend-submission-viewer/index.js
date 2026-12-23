@@ -9,7 +9,20 @@
  */
 
 import { createRoot } from '@wordpress/element';
-import { createFileAccess } from '../viewers/fileAccess';
+
+const fetchFile = async ( file ) => {
+	const response = await window.fetch( file.download_url, {
+		credentials: 'same-origin',
+	} );
+
+	if ( ! response.ok ) {
+		throw new Error(
+			`HTTP ${ response.status }: ${ response.statusText }`
+		);
+	}
+
+	return response;
+};
 
 document.addEventListener( 'DOMContentLoaded', () => {
 	const root = document.getElementById(
@@ -24,7 +37,9 @@ document.addEventListener( 'DOMContentLoaded', () => {
 
 	createRoot( root ).render(
 		<DocumentPanel
-			{ ...createFileAccess( data.restNonce || '' ) }
+			fetchFile={ fetchFile }
+			// The page's own addresses, with a nonce of their own.
+			fileUrl={ ( file ) => file.download_url }
 			files={ data.files }
 			textContent={ data.textContent }
 			wordCount={ data.wordCount }

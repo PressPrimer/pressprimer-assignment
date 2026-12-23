@@ -38,7 +38,7 @@ import {
 	ZoomOutOutlined,
 } from '@ant-design/icons';
 import { getLibrary } from './libraries';
-import { Button, Loading, Notice, Toolbar } from './ui';
+import { Button, FileLink, Loading, Notice, Toolbar } from './ui';
 
 /**
  * DrawingML namespace containing <a:t> text nodes.
@@ -368,7 +368,7 @@ const PptxViewer = ( { fetchFile, fileUrl } ) => {
 		}
 	};
 
-	const downloadUrl = fileUrl( { purpose: 'download' } );
+	const getDownloadUrl = () => fileUrl( { purpose: 'download' } );
 
 	// Download fallback: rendering failures never block grading.
 	if ( hasFailed ) {
@@ -383,7 +383,7 @@ const PptxViewer = ( { fetchFile, fileUrl } ) => {
 					action={
 						<Button
 							icon={ <DownloadOutlined /> }
-							href={ downloadUrl }
+							getHref={ getDownloadUrl }
 						>
 							{ __( 'Download', 'pressprimer-assignment' ) }
 						</Button>
@@ -487,7 +487,7 @@ const PptxViewer = ( { fetchFile, fileUrl } ) => {
 						'Download the original file',
 						'pressprimer-assignment'
 					) }
-					href={ downloadUrl }
+					getHref={ getDownloadUrl }
 				/>
 			</Toolbar>
 
@@ -558,12 +558,12 @@ const PptxViewer = ( { fetchFile, fileUrl } ) => {
 					'Slide rendering is approximate — fonts, layout, and effects may differ from PowerPoint. Switch to Text view for exact wording, or',
 					'pressprimer-assignment'
 				) }{ ' ' }
-				<a href={ downloadUrl }>
+				<FileLink getHref={ getDownloadUrl }>
 					{ __(
 						'download the original file',
 						'pressprimer-assignment'
 					) }
-				</a>
+				</FileLink>
 				.
 			</div>
 		</div>

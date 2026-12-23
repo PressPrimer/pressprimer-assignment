@@ -62,7 +62,7 @@ const NoPreview = ( { fileUrl } ) => (
 		<Button
 			isPrimary
 			icon={ <DownloadOutlined /> }
-			href={ fileUrl( { purpose: 'download' } ) }
+			getHref={ () => fileUrl( { purpose: 'download' } ) }
 		>
 			{ __( 'Download File', 'pressprimer-assignment' ) }
 		</Button>
@@ -223,7 +223,7 @@ const getBody = () => document.body;
  * @param {string}        props.surface             'admin', 'dashboard', or 'page' for the learner's assignment page.
  * @param {number}        props.submissionId        Submission ID.
  * @param {Function}      props.fetchFile           Fetches a file. Returns a promise of the response.
- * @param {Function}      props.fileUrl             Gets a file and { purpose: 'view' or 'download' }. Returns an address for a link.
+ * @param {Function}      props.fileUrl             Gets a file and { purpose, disposition }. Returns an address for a link. See ../grading/fileAccess.js.
  * @param {boolean}       [props.readOnly]          Whether viewers must not offer changes. Default true.
  * @param {Object}        [props.data]              The screen's data, for add-ons' viewers.
  * @param {Object}        [props.services]          What add-ons' panels offer each other.
@@ -367,9 +367,11 @@ const DocumentPanel = ( {
 							) }
 							<Button
 								icon={ <DownloadOutlined /> }
-								href={ fileUrl( file, {
-									purpose: 'download',
-								} ) }
+								getHref={ () =>
+									fileUrl( file, {
+										purpose: 'download',
+									} )
+								}
 								target="_blank"
 								rel="noopener noreferrer"
 							>

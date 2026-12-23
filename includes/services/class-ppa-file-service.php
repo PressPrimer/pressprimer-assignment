@@ -539,14 +539,13 @@ class PressPrimer_Assignment_File_Service {
 		 * Enterprise addon uses this to serve watermarked copies of grader
 		 * downloads. When the filtered path is missing or unreadable the
 		 * original is served, so a misbehaving filter can never break a
-		 * download. In-browser viewing streams through a separate path and
-		 * always renders originals.
+		 * download.
 		 *
 		 * @since 2.2.0
 		 *
 		 * @param string                                 $full_path Absolute path of the stored file.
 		 * @param PressPrimer_Assignment_Submission_File $file      The file record.
-		 * @param string                                 $context   Serve context. Currently always 'download'.
+		 * @param string                                 $context   'download' for a copy that leaves the site, also when it opens in a browser tab. 'view' for the document viewers.
 		 */
 		$serve_path = apply_filters( 'pressprimer_assignment_file_download_path', $full_path, $file, 'download' );
 

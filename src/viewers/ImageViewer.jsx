@@ -91,7 +91,14 @@ const ImageViewer = ( { file, fetchFile, fileUrl } ) => {
 				<Button
 					icon={ <FullscreenOutlined /> }
 					title={ __( 'Open in new tab', 'pressprimer-assignment' ) }
-					onClick={ () => window.open( fileUrl() ) }
+					onClick={ () =>
+						window.open(
+							fileUrl( {
+								purpose: 'download',
+								disposition: 'inline',
+							} )
+						)
+					}
 				/>
 			</Toolbar>
 			<div className="ppa-viewer-stage ppa-viewer-stage-image">

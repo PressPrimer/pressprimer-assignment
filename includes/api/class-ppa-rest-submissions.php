@@ -151,6 +151,18 @@ class PressPrimer_Assignment_REST_Submissions {
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => [ $this, 'serve_file_content' ],
 				'permission_callback' => [ $this, 'check_permission' ],
+				'args'                => [
+					'purpose'     => [
+						'description' => __( 'What the file is for: view, to show it in the app, or download, for a copy that leaves the site.', 'pressprimer-assignment' ),
+						'type'        => 'string',
+						'enum'        => [ 'view', 'download' ],
+					],
+					'disposition' => [
+						'description' => __( 'Whether the browser opens the file (inline) or saves it (attachment). An attachment is always a download.', 'pressprimer-assignment' ),
+						'type'        => 'string',
+						'enum'        => [ 'inline', 'attachment' ],
+					],
+				],
 			]
 		);
 
@@ -1034,12 +1046,16 @@ class PressPrimer_Assignment_REST_Submissions {
 	}
 
 	/**
-	 * Serve file content inline for the grading interface
+	 * Serve a submission's file to a grader
 	 *
-	 * Streams the file with appropriate Content-Type for inline viewing
-	 * (images, PDFs, text files). Used by the React document viewers.
+	 * For the document viewers (purpose=view, the default), and for copies that
+	 * leave the site (purpose=download): the Download and "Open in new tab"
+	 * links. Only the latter are watermarked and logged. That marks copies; it
+	 * doesn't control access, since a grader who may open a file here can
+	 * already see the original.
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Accepts purpose and disposition. download=1 still means an attachment.
 	 *
 	 * @param WP_REST_Request $request Full data about the request.
 	 * @return WP_Error Error on failure (exits on success).
@@ -1077,8 +1093,18 @@ class PressPrimer_Assignment_REST_Submissions {
 			);
 		}
 
-		// Determine disposition: attachment when ?download=1, inline otherwise.
-		$disposition = $request->get_param( 'download' ) ? 'attachment' : 'inline';
+		$is_download = 'download' === $request->get_param( 'purpose' );
+		$disposition = $request->get_param( 'disposition' ) ?? ( $is_download ? 'attachment' : 'inline' );
+
+		// Links from before 3.0.
+		if ( $request->get_param( 'download' ) ) {
+			$disposition = 'attachment';
+		}
+
+		// Nobody saves a file just to view it in the app.
+		if ( 'attachment' === $disposition ) {
+			$is_download = true;
+		}
 
 		// Same delivery filter the frontend serve path applies — addons may
 		// substitute a processed copy (Enterprise serves watermarked
@@ -1089,7 +1115,7 @@ class PressPrimer_Assignment_REST_Submissions {
 			'pressprimer_assignment_file_download_path',
 			$full_path,
 			$file,
-			'attachment' === $disposition ? 'download' : 'view'
+			$is_download ? 'download' : 'view'
 		);
 		if ( ! is_string( $serve_path ) || '' === $serve_path || ! is_readable( $serve_path ) ) {
 			$serve_path = $full_path;
@@ -1105,8 +1131,8 @@ class PressPrimer_Assignment_REST_Submissions {
 
 		// Downloads through this route are grader downloads; record them
 		// the way the frontend serve path does so audit logs see them.
-		// Inline views (the document viewer) are not downloads.
-		if ( 'attachment' === $disposition ) {
+		// The document viewers' requests are not downloads.
+		if ( $is_download ) {
 			/** This action is documented in includes/services/class-ppa-file-service.php */
 			do_action( 'pressprimer_assignment_file_downloaded', $file_id, $file->submission_id, $file );
 

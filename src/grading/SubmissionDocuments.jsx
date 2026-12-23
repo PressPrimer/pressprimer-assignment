@@ -5,12 +5,11 @@
  * @since 3.0.0
  */
 
-import { useMemo } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { message } from 'antd';
 import DocumentPanel from '../viewers/DocumentPanel';
-import { createFileAccess } from '../viewers/fileAccess';
+import { fetchFile, fileUrl } from './fileAccess';
 import { useGradingContext } from './GradingContext';
 
 /**
@@ -36,12 +35,7 @@ const SubmissionDocuments = ( {
 	readOnly,
 	notice,
 } ) => {
-	const { surface, restNonce, getPopupContainer, theme } =
-		useGradingContext();
-	const { fetchFile, fileUrl } = useMemo(
-		() => createFileAccess( restNonce ),
-		[ restNonce ]
-	);
+	const { surface, getPopupContainer, theme } = useGradingContext();
 
 	const reExtract = async ( file ) => {
 		try {

@@ -25,7 +25,7 @@ const LoadError = ( { title, error, fileUrl } ) => (
 		<Button
 			isPrimary
 			icon={ <DownloadOutlined /> }
-			href={ fileUrl( { purpose: 'download' } ) }
+			getHref={ () => fileUrl( { purpose: 'download' } ) }
 		>
 			{ __( 'Download File', 'pressprimer-assignment' ) }
 		</Button>
