@@ -26,6 +26,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - GET    /ppa/v1/submissions/{id}           Get single submission with context
  * - PUT    /ppa/v1/submissions/{id}           Update grading data
  * - POST   /ppa/v1/submissions/bulk-return    Return multiple submissions
+ * - GET    /ppa/v1/grading-data/{id}          Data the grading and detail screens start with
  *
  * @since 1.0.0
  */
@@ -102,6 +103,31 @@ class PressPrimer_Assignment_REST_Submissions {
 					'methods'             => WP_REST_Server::DELETABLE,
 					'callback'            => [ $this, 'delete_item' ],
 					'permission_callback' => [ $this, 'check_permission' ],
+				],
+			]
+		);
+
+		// What the grading and submission detail screens start with.
+		register_rest_route(
+			self::API_NAMESPACE,
+			'/grading-data/(?P<id>\d+)',
+			[
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'get_grading_data' ],
+				'permission_callback' => [ $this, 'check_permission' ],
+				'args'                => [
+					'view'    => [
+						'description' => __( 'Which screen the data is for: grade or detail.', 'pressprimer-assignment' ),
+						'type'        => 'string',
+						'enum'        => PressPrimer_Assignment_Grading_Data_Service::VIEWS,
+						'default'     => 'grade',
+					],
+					'surface' => [
+						'description' => __( 'Where the screen runs: dashboard or admin.', 'pressprimer-assignment' ),
+						'type'        => 'string',
+						'enum'        => PressPrimer_Assignment_Grading_Data_Service::SURFACES,
+						'default'     => 'dashboard',
+					],
 				],
 			]
 		);
@@ -574,151 +600,30 @@ class PressPrimer_Assignment_REST_Submissions {
 			);
 		}
 
-		$assignment = $submission->get_assignment();
-		$files      = $submission->get_files();
-		$user       = get_userdata( $submission->user_id );
-
-		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
-
-		// Get sibling submission IDs for navigation.
-		$siblings = $this->get_siblings( $submission );
-
-		// Lateness context (2.2, feature 009). late_penalty is the stored
-		// breakdown written at grading time; late_status is the live
-		// preview (lateness + covering tier) the grading interface shows
-		// before a score exists. Computed only for the penalty policy.
-		$late_penalty = $submission->get_meta( 'late_penalty' );
-		$late_status  = null;
-
-		if ( $assignment && 'penalty' === $assignment->late_policy && class_exists( 'PressPrimer_Assignment_Grading_Service' ) ) {
-			$grading_service = new PressPrimer_Assignment_Grading_Service();
-			$late_status     = $grading_service->get_late_status( $submission, $assignment );
-		}
-
-		// Surface auto-cleanup notice fields. The Educator addon's data
-		// cleanup tool stamps these on the parent submission when it
-		// prunes graded-submission attachments, so the My Submissions /
-		// detail / grading surfaces can explain why files are missing
-		// while the grade and feedback remain.
-		$cleanup_pruned_count        = absint( $submission->get_meta( 'cleanup_attachments_pruned_count', 0 ) );
-		$cleanup_pruned_at           = absint( $submission->get_meta( 'cleanup_attachments_pruned_at', 0 ) );
-		$cleanup_pruned_at_formatted = $cleanup_pruned_at > 0
-			? wp_date( $date_format, $cleanup_pruned_at )
-			: '';
-
-		// Format files for response.
-		$file_data = [];
-		foreach ( $files as $file ) {
-			$file_data[] = [
-				'id'                   => (int) $file->id,
-				'original_filename'    => $file->original_filename,
-				'file_size'            => (int) $file->file_size,
-				'formatted_size'       => size_format( $file->file_size ),
-				'file_extension'       => $file->file_extension,
-				'mime_type'            => $file->mime_type,
-				'download_url'         => $this->get_file_download_url( $file ),
-				'extraction_method'    => $file->extraction_method,
-				'extraction_quality'   => null !== $file->extraction_quality ? (int) $file->extraction_quality : null,
-				'extraction_error'     => $file->extraction_error,
-				'extracted_word_count' => null !== $file->extracted_word_count ? (int) $file->extracted_word_count : null,
-			];
-		}
-
-		$response_data = [
-			'submission'  => [
-				'id'                                      => (int) $submission->id,
-				'uuid'                                    => $submission->uuid,
-				'assignment_id'                           => (int) $submission->assignment_id,
-				'status'                                  => $submission->status,
-				'submitted_at'                            => $submission->submitted_at,
-				'graded_at'                               => $submission->graded_at,
-				'returned_at'                             => $submission->returned_at,
-				'formatted_date'                          => $submission->submitted_at
-					? wp_date( $date_format, strtotime( $submission->submitted_at . ' UTC' ) )
-					: '',
-				'formatted_graded_at'                     => $submission->graded_at
-					? wp_date( $date_format, strtotime( $submission->graded_at . ' UTC' ) )
-					: '',
-				'formatted_returned_at'                   => $submission->returned_at
-					? wp_date( $date_format, strtotime( $submission->returned_at . ' UTC' ) )
-					: '',
-				'submission_number'                       => (int) $submission->submission_number,
-				'score'                                   => null !== $submission->score ? (float) $submission->score : null,
-				'max_points_at_grading'                   => null !== $submission->max_points_at_grading ? (float) $submission->max_points_at_grading : null,
-				'feedback'                                => $submission->feedback,
-				'passed'                                  => null !== $submission->passed ? (bool) $submission->passed : null,
-				'student_name'                            => $user ? $user->display_name : __( 'Unknown', 'pressprimer-assignment' ),
-				'student_email'                           => $user ? $user->user_email : '',
-				'student_notes'                           => $submission->student_notes,
-				'text_content'                            => $submission->text_content,
-				'word_count'                              => $submission->word_count ? (int) $submission->word_count : null,
-				'file_count'                              => (int) $submission->file_count,
-				'grader_id'                               => $submission->grader_id ? (int) $submission->grader_id : null,
-				'cleanup_attachments_pruned_count'        => $cleanup_pruned_count,
-				'cleanup_attachments_pruned_at'           => $cleanup_pruned_at,
-				'cleanup_attachments_pruned_at_formatted' => $cleanup_pruned_at_formatted,
-				'late_penalty'                            => is_array( $late_penalty ) ? $late_penalty : null,
-			],
-			'assignment'  => $assignment ? [
-				'id'                    => (int) $assignment->id,
-				'title'                 => $assignment->title,
-				'description'           => $assignment->description,
-				'instructions'          => $assignment->instructions,
-				'max_points'            => (float) $assignment->max_points,
-				'passing_score'         => (float) $assignment->passing_score,
-				'grading_guidelines'    => $assignment->grading_guidelines,
-				'late_policy'           => $assignment->late_policy,
-				'late_penalty_schedule' => $assignment->get_late_penalty_schedule(),
-			] : null,
-			'late_status' => $late_status,
-			'files'       => $file_data,
-			'siblings'    => $siblings,
-		];
-
-		/**
-		 * Filters the single-submission REST response.
-		 *
-		 * Lets addons augment the response with extra data — annotations,
-		 * audit log entries, rubric scores, etc. Addons should add their
-		 * data under their own response key and never mutate existing
-		 * keys, so the React detail/grading screens can rely on a stable
-		 * core shape.
-		 *
-		 * The free plugin's existing access checks (capability + ownership)
-		 * have already passed before this filter fires. Addons may apply
-		 * additional gating (e.g., role-specific visibility) inside their
-		 * callback.
-		 *
-		 * @since 2.1.0
-		 *
-		 * @param array                              $response_data Response data array.
-		 * @param PressPrimer_Assignment_Submission  $submission    Submission instance.
-		 * @param WP_REST_Request                    $request       The REST request.
-		 */
-		$response_data = apply_filters(
-			'pressprimer_assignment_submission_response',
-			$response_data,
-			$submission,
-			$request
+		return rest_ensure_response(
+			PressPrimer_Assignment_Grading_Data_Service::get_submission_data( $submission, get_current_user_id(), $request )
 		);
+	}
 
-		// Hide the student's identity last, so no filter can undo it.
-		$response_data['submission']['identity_hidden'] = false;
+	/**
+	 * Get the data the grading or submission detail screen starts with
+	 *
+	 * Opening a submitted submission for grading marks it as being graded.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param WP_REST_Request $request Full data about the request.
+	 * @return WP_REST_Response|WP_Error Screen data, or a 404 or 403 error.
+	 */
+	public function get_grading_data( $request ) {
+		$id      = absint( $request->get_param( 'id' ) );
+		$surface = $request->get_param( 'surface' );
 
-		if ( PressPrimer_Assignment_Access_Service::is_identity_hidden( $submission, get_current_user_id() ) ) {
-			$response_data['submission']['student_name']    = PressPrimer_Assignment_Access_Service::get_anonymous_label( $submission );
-			$response_data['submission']['student_email']   = '';
-			$response_data['submission']['identity_hidden'] = true;
-			$response_data['submission']['is_anonymous']    = true;
-
-			foreach ( $files as $i => $file ) {
-				if ( isset( $response_data['files'][ $i ] ) && (int) $response_data['files'][ $i ]['id'] === (int) $file->id ) {
-					$response_data['files'][ $i ]['original_filename'] = PressPrimer_Assignment_Access_Service::get_anonymous_file_name( $submission->id, $file->id, $file->file_extension );
-				}
-			}
-		}
-
-		return rest_ensure_response( $response_data );
+		return rest_ensure_response(
+			'detail' === $request->get_param( 'view' )
+				? PressPrimer_Assignment_Grading_Data_Service::detail( $id, get_current_user_id(), $surface )
+				: PressPrimer_Assignment_Grading_Data_Service::grading( $id, get_current_user_id(), $surface )
+		);
 	}
 
 	/**
@@ -775,28 +680,7 @@ class PressPrimer_Assignment_REST_Submissions {
 		// still submitted, so a status that changed meanwhile is never
 		// overwritten.
 		if ( 'grading' === $new_status && null === $score && null === $feedback ) {
-			if ( $submission->update_status_if( PressPrimer_Assignment_Submission::STATUS_GRADING, [ PressPrimer_Assignment_Submission::STATUS_SUBMITTED ] ) ) {
-				/**
-				 * Fires when grading is started on a submission.
-				 *
-				 * @since 2.0.0
-				 *
-				 * @param int $id        Submission ID.
-				 * @param int $grader_id The user ID of the grader.
-				 */
-				do_action( 'pressprimer_assignment_submission_grading_started', $id, get_current_user_id() );
-
-				/** This action is documented in includes/services/class-ppa-grading-service.php */
-				do_action(
-					'pressprimer_assignment_log_event',
-					'grading.started',
-					'submission',
-					$id,
-					[
-						'grader_id' => get_current_user_id(),
-					]
-				);
-			}
+			PressPrimer_Assignment_Grading_Data_Service::start_grading( $submission, get_current_user_id() );
 
 			return rest_ensure_response( [ 'status' => $submission->status ] );
 		}
@@ -1090,50 +974,6 @@ class PressPrimer_Assignment_REST_Submissions {
 	}
 
 	/**
-	 * Get sibling submission IDs for navigation
-	 *
-	 * Returns the previous and next submission IDs within the same
-	 * assignment that the current user may open.
-	 *
-	 * @since 1.0.0
-	 * @since 3.0.0 Limited to submissions the user may open.
-	 *
-	 * @param PressPrimer_Assignment_Submission $submission Current submission.
-	 * @return array Array with prev and next keys.
-	 */
-	private function get_siblings( $submission ) {
-		global $wpdb;
-
-		$table = $wpdb->prefix . 'ppa_submissions';
-		$scope = PressPrimer_Assignment_Access_Service::submission_scope_sql( get_current_user_id(), 's', '' );
-
-		// Get previous (submitted before current, excluding drafts).
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$prev = $wpdb->get_var(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic.
-			$wpdb->prepare(
-				"SELECT s.id FROM {$table} s WHERE s.assignment_id = %d AND s.status != %s AND s.id < %d AND {$scope['sql']} ORDER BY s.id DESC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, scope built with placeholders.
-				array_merge( [ $submission->assignment_id, 'draft', $submission->id ], $scope['args'] )
-			)
-		);
-
-		// Get next (submitted after current, excluding drafts).
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$next = $wpdb->get_var(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic.
-			$wpdb->prepare(
-				"SELECT s.id FROM {$table} s WHERE s.assignment_id = %d AND s.status != %s AND s.id > %d AND {$scope['sql']} ORDER BY s.id ASC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, scope built with placeholders.
-				array_merge( [ $submission->assignment_id, 'draft', $submission->id ], $scope['args'] )
-			)
-		);
-
-		return [
-			'prev' => $prev ? (int) $prev : null,
-			'next' => $next ? (int) $next : null,
-		];
-	}
-
-	/**
 	 * Serve file content inline for the grading interface
 	 *
 	 * Streams the file with appropriate Content-Type for inline viewing
@@ -1235,21 +1075,6 @@ class PressPrimer_Assignment_REST_Submissions {
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- Serving file for inline viewing.
 		readfile( $serve_path );
 		exit;
-	}
-
-	/**
-	 * Get file download URL
-	 *
-	 * Builds the REST API URL for serving file content inline.
-	 * Used by the grading interface document viewers.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param object $file Submission file instance.
-	 * @return string File content URL.
-	 */
-	private function get_file_download_url( $file ) {
-		return rest_url( self::API_NAMESPACE . '/files/' . $file->id . '/content' );
 	}
 
 	/**

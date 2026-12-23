@@ -45,8 +45,31 @@ class PressPrimer_Assignment_Admin_Submissions {
 		add_action( 'admin_init', [ $this, 'handle_actions' ] );
 		add_action( 'admin_notices', [ $this, 'admin_notices' ] );
 		add_action( 'current_screen', [ $this, 'guard_submission_access' ], 1 );
+		add_filter( 'admin_title', [ $this, 'filter_admin_title' ] );
 		add_action( 'current_screen', [ $this, 'maybe_add_screen_options' ] );
 		add_filter( 'set_screen_option_pressprimer_assignment_submissions_per_page', [ $this, 'set_screen_option' ], 10, 3 );
+	}
+
+	/**
+	 * Name the submission in the browser tab
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $admin_title Page title.
+	 * @return string Page title.
+	 */
+	public function filter_admin_title( $admin_title ) {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only routing parameters.
+		$page   = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+		$id     = isset( $_GET['submission'] ) ? absint( wp_unslash( $_GET['submission'] ) ) : 0;
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		if ( 'pressprimer-assignment-submissions' !== $page || 'view' !== $action || ! $id ) {
+			return $admin_title;
+		}
+
+		return PressPrimer_Assignment_Grading_Data_Service::get_admin_title( $admin_title, $id );
 	}
 
 	/**
@@ -161,21 +184,7 @@ class PressPrimer_Assignment_Admin_Submissions {
 	 * @since 3.0.0
 	 */
 	public function guard_submission_access() {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only routing parameters.
-		$page   = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
-		$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
-		$id     = isset( $_GET['submission'] ) ? absint( wp_unslash( $_GET['submission'] ) ) : 0;
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-
-		if ( 'pressprimer-assignment-submissions' !== $page || 'view' !== $action || ! $id ) {
-			return;
-		}
-
-		$submission = PressPrimer_Assignment_Submission::get( $id );
-
-		if ( $submission && ! PressPrimer_Assignment_Access_Service::can_access_submission( $submission, get_current_user_id() ) ) {
-			wp_die( esc_html__( 'You can\'t view this submission.', 'pressprimer-assignment' ), '', [ 'response' => 403 ] );
-		}
+		PressPrimer_Assignment_Grading_Data_Service::guard_admin_page( 'pressprimer-assignment-submissions' );
 	}
 
 	/**
@@ -272,14 +281,14 @@ class PressPrimer_Assignment_Admin_Submissions {
 			wp_die( esc_html__( 'Invalid submission.', 'pressprimer-assignment' ) );
 		}
 
-		$submission = PressPrimer_Assignment_Submission::get( $submission_id );
+		$data = PressPrimer_Assignment_Grading_Data_Service::detail( $submission_id, get_current_user_id(), 'admin' );
 
-		if ( ! $submission ) {
-			wp_die( esc_html__( 'Submission not found.', 'pressprimer-assignment' ) );
+		if ( is_wp_error( $data ) ) {
+			wp_die( esc_html( $data->get_error_message() ) );
 		}
 
-		// Enqueue the React submission detail bundle.
-		$this->enqueue_submission_detail( $submission_id );
+		// Enqueue the React bundle.
+		$this->enqueue_submission_detail( $data );
 
 		?>
 		<!-- React Submission Detail Root -->
@@ -293,13 +302,13 @@ class PressPrimer_Assignment_Admin_Submissions {
 	 * Enqueue React submission detail assets
 	 *
 	 * Loads the compiled submission-detail bundle and passes
-	 * the submission ID to JavaScript via wp_localize_script.
+	 * the screen's data to JavaScript.
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $submission_id Submission ID.
+	 * @param array $data Screen data.
 	 */
-	private function enqueue_submission_detail( int $submission_id ) {
+	private function enqueue_submission_detail( array $data ) {
 		// Enqueue Ant Design CSS.
 		$antd_css = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'assets/css/vendor/antd-reset.css';
 		if ( file_exists( $antd_css ) ) {
@@ -344,18 +353,10 @@ class PressPrimer_Assignment_Admin_Submissions {
 			);
 		}
 
-		// Localize script with submission data.
-		wp_localize_script(
-			'ppa-submission-detail',
-			'pressprimerAssignmentSubmissionDetailData',
-			[
-				'submissionId' => $submission_id,
-				'adminUrl'     => admin_url(),
-				'buildUrl'     => PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/',
-				'nonce'        => wp_create_nonce( 'wp_rest' ),
-				'deleteNonce'  => wp_create_nonce( 'delete-submission_' . $submission_id ),
-			]
-		);
+		// The Delete button still goes through the submissions list.
+		$data['deleteNonce'] = wp_create_nonce( 'delete-submission_' . $data['submissionId'] );
+
+		PressPrimer_Assignment_Grading_Data_Service::print_data( 'ppa-submission-detail', 'pressprimerAssignmentSubmissionDetailData', $data );
 	}
 
 	/**

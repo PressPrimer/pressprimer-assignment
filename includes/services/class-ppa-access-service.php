@@ -65,6 +65,14 @@ class PressPrimer_Assignment_Access_Service {
 	private static $anonymized_assignment_ids = [];
 
 	/**
+	 * Enterprise 2.x's anonymous assignments, or null before they're read.
+	 *
+	 * @since 3.0.0
+	 * @var int[]|null
+	 */
+	private static $legacy_anonymized_ids = null;
+
+	/**
 	 * Forget the memoized visibility and sharing lists.
 	 *
 	 * Call it after changing group membership or distributions in the same
@@ -76,6 +84,7 @@ class PressPrimer_Assignment_Access_Service {
 		self::$visible_user_ids          = [];
 		self::$shared_assignment_ids     = [];
 		self::$anonymized_assignment_ids = [];
+		self::$legacy_anonymized_ids     = null;
 	}
 
 	/**
@@ -428,11 +437,12 @@ class PressPrimer_Assignment_Access_Service {
 		 *
 		 * @since 3.0.0
 		 *
-		 * @param bool   $hidden     Whether to hide the identity. Default false.
+		 * @param bool   $hidden     Whether to hide the identity. Default false, or
+		 *                           Enterprise 2.x's anonymous grading setting.
 		 * @param object $submission Submission, or a list row with id, assignment_id, user_id and status.
 		 * @param int    $viewer_id  The person who will see it; 0 for someone without an account.
 		 */
-		return (bool) apply_filters( 'pressprimer_assignment_hide_student_identity', false, $submission, $viewer_id );
+		return (bool) apply_filters( 'pressprimer_assignment_hide_student_identity', self::is_legacy_anonymous( $submission ), $submission, $viewer_id );
 	}
 
 	/**
@@ -600,12 +610,28 @@ class PressPrimer_Assignment_Access_Service {
 	}
 
 	/**
+	 * Check whether Enterprise 2.x keeps a submission anonymous.
+	 *
+	 * Its rule: until the submission is returned. Remove in 4.0.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param object $submission Submission or list row.
+	 * @return bool True when it's anonymous.
+	 */
+	private static function is_legacy_anonymous( $submission ) {
+		return PressPrimer_Assignment_Submission::STATUS_RETURNED !== $submission->status
+			&& in_array( (int) $submission->assignment_id, self::get_legacy_anonymized_assignment_ids(), true );
+	}
+
+	/**
 	 * Read Enterprise 2.x's anonymous-grading flag.
 	 *
-	 * Enterprise 2.x masks names in rows itself but doesn't answer the 3.0
-	 * filter, and 3.0 moves searches into SQL. Until Enterprise is updated,
-	 * its per-assignment flag keeps those searches off anonymous work, as
-	 * 2.2.5's search over masked rows did. Remove in 4.0.
+	 * Enterprise 2.x masks names itself, but only where 2.x showed them, and
+	 * doesn't answer the 3.0 filters. Until Enterprise is updated, its
+	 * per-assignment flag hides names on 3.0's own surfaces and keeps
+	 * searches off anonymous work, as 2.2.5's search over masked rows did.
+	 * Remove in 4.0.
 	 *
 	 * @since 3.0.0
 	 *
@@ -616,6 +642,12 @@ class PressPrimer_Assignment_Access_Service {
 			|| version_compare( PRESSPRIMER_ASSIGNMENT_ENTERPRISE_VERSION, '3.0.0-dev', '>=' ) ) {
 			return [];
 		}
+
+		if ( null !== self::$legacy_anonymized_ids ) {
+			return self::$legacy_anonymized_ids;
+		}
+
+		self::$legacy_anonymized_ids = [];
 
 		global $wpdb;
 
@@ -628,8 +660,10 @@ class PressPrimer_Assignment_Access_Service {
 			return [];
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Once per request per user.
-		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM %i WHERE anonymize_grading = %d', $table, 1 ) ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Once per request.
+		self::$legacy_anonymized_ids = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM %i WHERE anonymize_grading = %d', $table, 1 ) ) );
+
+		return self::$legacy_anonymized_ids;
 	}
 
 	/**

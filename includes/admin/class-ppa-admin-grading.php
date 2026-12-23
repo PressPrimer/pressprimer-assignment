@@ -45,6 +45,7 @@ class PressPrimer_Assignment_Admin_Grading {
 	public function init() {
 		add_action( 'admin_notices', [ $this, 'admin_notices' ] );
 		add_action( 'current_screen', [ $this, 'guard_submission_access' ], 1 );
+		add_filter( 'admin_title', [ $this, 'filter_admin_title' ] );
 		add_action( 'current_screen', [ $this, 'maybe_add_screen_options' ] );
 		add_filter( 'set_screen_option_pressprimer_assignment_grading_per_page', [ $this, 'set_screen_option' ], 10, 3 );
 	}
@@ -58,6 +59,18 @@ class PressPrimer_Assignment_Admin_Grading {
 	 * @since 3.0.0
 	 */
 	public function guard_submission_access() {
+		PressPrimer_Assignment_Grading_Data_Service::guard_admin_page( 'pressprimer-assignment-grading' );
+	}
+
+	/**
+	 * Name the submission in the browser tab
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $admin_title Page title.
+	 * @return string Page title.
+	 */
+	public function filter_admin_title( $admin_title ) {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only routing parameters.
 		$page   = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
 		$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
@@ -65,14 +78,10 @@ class PressPrimer_Assignment_Admin_Grading {
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
 		if ( 'pressprimer-assignment-grading' !== $page || 'grade' !== $action || ! $id ) {
-			return;
+			return $admin_title;
 		}
 
-		$submission = PressPrimer_Assignment_Submission::get( $id );
-
-		if ( $submission && ! PressPrimer_Assignment_Access_Service::can_access_submission( $submission, get_current_user_id() ) ) {
-			wp_die( esc_html__( 'You can\'t view this submission.', 'pressprimer-assignment' ), '', [ 'response' => 403 ] );
-		}
+		return PressPrimer_Assignment_Grading_Data_Service::get_admin_title( $admin_title, $id );
 	}
 
 	/**
@@ -248,14 +257,14 @@ class PressPrimer_Assignment_Admin_Grading {
 			wp_die( esc_html__( 'Invalid submission.', 'pressprimer-assignment' ) );
 		}
 
-		$submission = PressPrimer_Assignment_Submission::get( $submission_id );
+		$data = PressPrimer_Assignment_Grading_Data_Service::grading( $submission_id, get_current_user_id(), 'admin' );
 
-		if ( ! $submission ) {
-			wp_die( esc_html__( 'Submission not found.', 'pressprimer-assignment' ) );
+		if ( is_wp_error( $data ) ) {
+			wp_die( esc_html( $data->get_error_message() ) );
 		}
 
-		// Enqueue the React grading interface bundle.
-		$this->enqueue_grading_interface( $submission_id );
+		// Enqueue the React bundle.
+		$this->enqueue_grading_interface( $data );
 
 		?>
 		<!-- React Grading Interface Root -->
@@ -269,13 +278,13 @@ class PressPrimer_Assignment_Admin_Grading {
 	 * Enqueue React grading interface assets
 	 *
 	 * Loads the compiled grading-interface bundle and passes
-	 * the submission ID to JavaScript via wp_localize_script.
+	 * the screen's data to JavaScript.
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $submission_id Submission ID.
+	 * @param array $data Screen data.
 	 */
-	private function enqueue_grading_interface( int $submission_id ) {
+	private function enqueue_grading_interface( array $data ) {
 		// Enqueue Ant Design CSS.
 		$antd_css = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'assets/css/vendor/antd-reset.css';
 		if ( file_exists( $antd_css ) ) {
@@ -346,27 +355,7 @@ class PressPrimer_Assignment_Admin_Grading {
 			);
 		}
 
-		// Localize script with grading data.
-		wp_localize_script(
-			'ppa-grading-interface',
-			'pressprimerAssignmentGradingData',
-			[
-				'submissionId' => $submission_id,
-				'adminUrl'     => admin_url(),
-				'buildUrl'     => PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/',
-				'nonce'        => wp_create_nonce( 'wp_rest' ),
-				'addons'       => [
-					'educator'   => PressPrimer_Assignment_Addon_Manager::is_educator_active(),
-					'school'     => PressPrimer_Assignment_Addon_Manager::is_school_active(),
-					'enterprise' => PressPrimer_Assignment_Addon_Manager::is_enterprise_active(),
-				],
-				// Premium touchpoints eligible for this user (empty for
-				// non-admins) — resolved server-side by the registry.
-				'touchpoints'  => class_exists( 'PressPrimer_Assignment_Touchpoints' )
-					? PressPrimer_Assignment_Touchpoints::get_eligible_for_surface( 'grading' )
-					: [],
-			]
-		);
+		PressPrimer_Assignment_Grading_Data_Service::print_data( 'ppa-grading-interface', 'pressprimerAssignmentGradingData', $data );
 	}
 }
 

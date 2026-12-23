@@ -270,23 +270,41 @@ class PressPrimer_Assignment_Editor_Data_Service {
 		$is_admin_surface = 'admin' === $surface;
 
 		return array_merge(
+			self::get_site_access( $user_id ),
 			[
-				'addons'   => [
-					'educator'   => PressPrimer_Assignment_Addon_Manager::is_educator_active(),
-					'school'     => PressPrimer_Assignment_Addon_Manager::is_school_active(),
-					'enterprise' => PressPrimer_Assignment_Addon_Manager::is_enterprise_active(),
-				],
-				'userCan'  => [
-					'manage_all'      => user_can( $user_id, PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ),
-					'manage_own'      => user_can( $user_id, PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_OWN ),
-					'manage_settings' => user_can( $user_id, PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_SETTINGS ),
-				],
-				'isAdmin'  => user_can( $user_id, 'manage_options' ),
 				'adminUrl' => $is_admin_surface ? admin_url() : '',
 				'listUrl'  => $is_admin_surface ? self::get_list_url() : '',
 			],
 			self::get_site_clock()
 		);
+	}
+
+	/**
+	 * Get which add-ons are active and what the user may do
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $user_id User ID.
+	 * @return array {
+	 *     @type bool[] $addons  Whether each add-on is active.
+	 *     @type bool[] $userCan Whether the user has each capability.
+	 *     @type bool   $isAdmin Whether the user manages the site.
+	 * }
+	 */
+	public static function get_site_access( $user_id ) {
+		return [
+			'addons'  => [
+				'educator'   => PressPrimer_Assignment_Addon_Manager::is_educator_active(),
+				'school'     => PressPrimer_Assignment_Addon_Manager::is_school_active(),
+				'enterprise' => PressPrimer_Assignment_Addon_Manager::is_enterprise_active(),
+			],
+			'userCan' => [
+				'manage_all'      => user_can( $user_id, PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_ALL ),
+				'manage_own'      => user_can( $user_id, PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_OWN ),
+				'manage_settings' => user_can( $user_id, PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_SETTINGS ),
+			],
+			'isAdmin' => user_can( $user_id, 'manage_options' ),
+		];
 	}
 
 	/**
