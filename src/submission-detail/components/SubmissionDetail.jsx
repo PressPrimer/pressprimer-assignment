@@ -9,7 +9,7 @@
  * @since 1.0.0
  */
 
-import { useState, useCallback } from '@wordpress/element';
+import { useState, useCallback, useMemo } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import {
 	Card,
@@ -34,6 +34,9 @@ import {
 } from '@ant-design/icons';
 import { followLink } from '../../grading/followLink';
 import { useGradingContext } from '../../grading/GradingContext';
+import GradingSlots from '../../grading/GradingSlots';
+import { createReadOnlyGrade } from '../../grading/gradeApi';
+import { useSlotHost } from '../../grading/slots';
 import SubmissionLoader from '../../grading/SubmissionLoader';
 import DocumentPanel from '../../shared/components/viewers/DocumentPanel';
 
@@ -62,6 +65,8 @@ const STATUS_CONFIG = {
 	},
 };
 
+const noop = () => {};
+
 /**
  * The loaded submission
  *
@@ -73,6 +78,10 @@ const Detail = ( { submissionId, data } ) => {
 	const { nav } = useGradingContext();
 	const { submission, assignment, siblings, adminUrl, deleteNonce } = data;
 	const [ files, setFiles ] = useState( data.files );
+	const slotHost = useSlotHost(
+		useMemo( () => createReadOnlyGrade( submission ), [ submission ] ),
+		noop
+	);
 	const editAssignmentUrl =
 		assignment && nav.editAssignmentUrl?.( assignment.id );
 
@@ -459,6 +468,17 @@ const Detail = ( { submissionId, data } ) => {
 					) }
 				</Card>
 			) }
+
+			<div className="ppa-detail-slots">
+				<GradingSlots
+					id="detail.sidebar"
+					host={ slotHost }
+					view="detail"
+					data={ data }
+					submission={ submission }
+					readOnly
+				/>
+			</div>
 
 			{ /* Actions */ }
 			<Card title={ __( 'Actions', 'pressprimer-assignment' ) }>

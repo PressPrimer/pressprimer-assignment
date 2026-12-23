@@ -662,10 +662,26 @@ class PressPrimer_Assignment_REST_Submissions {
 		$feedback           = $request->get_param( 'feedback' );
 		$grading_time_delta = absint( $request->get_param( 'grading_time_seconds' ) ?? 0 );
 
+		// Add-ons sanitize their own data, in pressprimer_assignment_grading_extras.
+		$extras = $request->get_param( 'extras' ) ?? [];
+
+		if ( ! is_array( $extras ) ) {
+			return new WP_Error(
+				'pressprimer_assignment_invalid_extras',
+				__( 'Add-on data must be an object.', 'pressprimer-assignment' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		$save_args = [
+			'extras' => $extras,
+			'source' => 'rest',
+		];
+
 		// Returned work is read-only over REST, as in the grading screen.
 		// (3.0's "Change grade" adds an explicit regrade path.)
 		if ( PressPrimer_Assignment_Submission::STATUS_RETURNED === $submission->status ) {
-			if ( null !== $score || null !== $feedback || in_array( $new_status, [ 'submitted', 'grading', 'returned' ], true ) ) {
+			if ( null !== $score || null !== $feedback || $extras || in_array( $new_status, [ 'submitted', 'grading', 'returned' ], true ) ) {
 				return new WP_Error(
 					'ppa_submission_returned',
 					__( 'This submission has already been returned to the student, so it can\'t be changed.', 'pressprimer-assignment' ),
@@ -679,14 +695,14 @@ class PressPrimer_Assignment_REST_Submissions {
 		// A teacher opened the submission: submitted → grading, only if it's
 		// still submitted, so a status that changed meanwhile is never
 		// overwritten.
-		if ( 'grading' === $new_status && null === $score && null === $feedback ) {
+		if ( 'grading' === $new_status && null === $score && null === $feedback && ! $extras ) {
 			PressPrimer_Assignment_Grading_Data_Service::start_grading( $submission, get_current_user_id() );
 
 			return rest_ensure_response( [ 'status' => $submission->status ] );
 		}
 
 		// "graded" alone changes nothing: grading needs a score.
-		if ( PressPrimer_Assignment_Submission::STATUS_GRADED === $new_status && null === $score && null === $feedback ) {
+		if ( PressPrimer_Assignment_Submission::STATUS_GRADED === $new_status && null === $score && null === $feedback && ! $extras ) {
 			return rest_ensure_response( [ 'status' => $submission->status ] );
 		}
 
@@ -698,14 +714,10 @@ class PressPrimer_Assignment_REST_Submissions {
 			$feedback_text = null !== $feedback ? wp_kses_post( $feedback ) : null;
 
 			$grading_service = new PressPrimer_Assignment_Grading_Service();
-			$result          = $grading_service->grade( $id, floatval( $score ), $feedback_text, $grading_time_delta );
+			$result          = $grading_service->grade( $id, floatval( $score ), $feedback_text, $grading_time_delta, $save_args );
 
 			if ( is_wp_error( $result ) ) {
-				return new WP_Error(
-					$result->get_error_code(),
-					$result->get_error_message(),
-					[ 'status' => 400 ]
-				);
+				return $this->get_save_error( $result );
 			}
 
 			// If status is 'returned', also return to student.
@@ -723,13 +735,23 @@ class PressPrimer_Assignment_REST_Submissions {
 				$result['status'] = 'returned';
 			}
 
-			return rest_ensure_response( $result );
+			return $this->get_save_response( $result, $id, $extras );
 		}
 
 		// Handle return without re-grading.
 		if ( 'returned' === $new_status ) {
 			$grading_service = new PressPrimer_Assignment_Grading_Service();
-			$result          = $grading_service->return_submission( $id );
+
+			// Without a grade it can't be returned, so nothing is saved.
+			if ( $extras && PressPrimer_Assignment_Submission::STATUS_GRADED === $submission->status ) {
+				$result = $grading_service->save_feedback( $submission, null, 0, $save_args );
+
+				if ( is_wp_error( $result ) ) {
+					return $this->get_save_error( $result );
+				}
+			}
+
+			$result = $grading_service->return_submission( $id );
 
 			if ( is_wp_error( $result ) ) {
 				return new WP_Error(
@@ -739,30 +761,19 @@ class PressPrimer_Assignment_REST_Submissions {
 				);
 			}
 
-			return rest_ensure_response( [ 'status' => 'returned' ] );
+			return $this->get_save_response( [ 'status' => 'returned' ], $id, $extras );
 		}
 
 		// Handle feedback-only update (no score change).
-		if ( null !== $feedback ) {
-			$submission->feedback = wp_kses_post( $feedback );
-
-			// Accumulate active grading time.
-			if ( $grading_time_delta > 0 ) {
-				$existing_time                    = absint( $submission->grading_time_seconds );
-				$submission->grading_time_seconds = $existing_time + $grading_time_delta;
-			}
-
-			$result = $submission->save();
+		if ( null !== $feedback || $extras ) {
+			$grading_service = new PressPrimer_Assignment_Grading_Service();
+			$result          = $grading_service->save_feedback( $submission, $feedback, $grading_time_delta, $save_args );
 
 			if ( is_wp_error( $result ) ) {
-				return new WP_Error(
-					$result->get_error_code(),
-					$result->get_error_message(),
-					[ 'status' => 500 ]
-				);
+				return $this->get_save_error( $result );
 			}
 
-			return rest_ensure_response( [ 'status' => $submission->status ] );
+			return $this->get_save_response( [ 'status' => $submission->status ], $id, $extras );
 		}
 
 		return new WP_Error(
@@ -770,6 +781,55 @@ class PressPrimer_Assignment_REST_Submissions {
 			__( 'No valid changes provided.', 'pressprimer-assignment' ),
 			[ 'status' => 400 ]
 		);
+	}
+
+	/**
+	 * Give a save error a status, unless an add-on set one
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param WP_Error $error Error.
+	 * @return WP_Error Error with a status.
+	 */
+	private function get_save_error( $error ) {
+		$data   = $error->get_error_data();
+		$status = 'pressprimer_assignment_db_error' === $error->get_error_code() ? 500 : 400;
+
+		return new WP_Error(
+			$error->get_error_code(),
+			$error->get_error_message(),
+			array_merge( [ 'status' => $status ], is_array( $data ) ? $data : [] )
+		);
+	}
+
+	/**
+	 * Get the response to a save
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array $response Response data.
+	 * @param int   $id       Submission ID.
+	 * @param array $extras   Data add-ons sent with the save.
+	 * @return WP_REST_Response Response.
+	 */
+	private function get_save_response( $response, $id, $extras ) {
+		if ( $extras ) {
+			/**
+			 * Filters the response to a grade saved with add-on data.
+			 *
+			 * Add what your panel needs back, such as the stored rows, under a
+			 * key of your own.
+			 *
+			 * @since 3.0.0
+			 *
+			 * @param array $response      Response data.
+			 * @param int   $submission_id Submission ID.
+			 * @param array $extras        Data by key, as add-ons sent it.
+			 */
+			$response = apply_filters( 'pressprimer_assignment_grading_response', $response, $id, $extras );
+		}
+
+		return rest_ensure_response( $response );
 	}
 
 	/**

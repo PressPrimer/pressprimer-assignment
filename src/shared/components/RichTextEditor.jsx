@@ -54,6 +54,8 @@ const RichTextEditor = forwardRef(
 		// TinyMCE tidies the HTML it's given and reports key presses that
 		// change nothing, so compare with its own copy before reporting.
 		const lastContentRef = useRef( '' );
+		// Until the person has been in the text, there's no cursor to insert at.
+		const hasCursorRef = useRef( false );
 		const [ editorId ] = useState(
 			() => id || `ppa-rte-${ ++editorCounter }`
 		);
@@ -65,6 +67,15 @@ const RichTextEditor = forwardRef(
 			onChangeRef.current = onChange;
 			onKeyDownRef.current = onKeyDown;
 		}, [ onChange, onKeyDown ] );
+
+		const reportChange = ( editor ) => {
+			const content = editor.getContent();
+
+			if ( content !== lastContentRef.current ) {
+				lastContentRef.current = content;
+				onChangeRef.current?.( content );
+			}
+		};
 
 		// Initialize the editor once after mount.
 		useEffect( () => {
@@ -126,20 +137,12 @@ const RichTextEditor = forwardRef(
 									onKeyDownRef.current?.( event )
 								);
 
-								editor.on(
-									'input change keyup undo redo',
-									() => {
-										const content = editor.getContent();
+								editor.on( 'focus', () => {
+									hasCursorRef.current = true;
+								} );
 
-										if (
-											content === lastContentRef.current
-										) {
-											return;
-										}
-
-										lastContentRef.current = content;
-										onChangeRef.current?.( content );
-									}
+								editor.on( 'input change keyup undo redo', () =>
+									reportChange( editor )
 								);
 							},
 						},
@@ -174,11 +177,16 @@ const RichTextEditor = forwardRef(
 		// in-progress typing.
 		useEffect( () => {
 			if ( ! isInitialized || ! editorInstanceRef.current ) {
+				// The plain field, until then.
+				if ( editorRef.current.value !== ( value || '' ) ) {
+					editorRef.current.value = value || '';
+				}
 				return;
 			}
 			const current = editorInstanceRef.current.getContent();
 			if ( ( value || '' ) !== current ) {
 				editorInstanceRef.current.setContent( value || '' );
+				hasCursorRef.current = false;
 				lastContentRef.current = editorInstanceRef.current.getContent();
 			}
 		}, [ value, isInitialized ] );
@@ -198,6 +206,32 @@ const RichTextEditor = forwardRef(
 				if ( editorInstanceRef.current ) {
 					editorInstanceRef.current.focus();
 				}
+			},
+
+			/**
+			 * Insert HTML, already safe, as if the person had typed it.
+			 *
+			 * @param {string} html HTML.
+			 * @param {string} at   'cursor', or 'end' for after everything. Without a cursor it's the end too.
+			 */
+			insertAtCursor: ( html, at = 'cursor' ) => {
+				const editor = editorInstanceRef.current;
+
+				// Not ready, or it never loaded and the plain field is in use.
+				if ( ! editor ) {
+					const field = editorRef.current;
+					field.value += html;
+					onChangeRef.current?.( field.value );
+					return;
+				}
+
+				if ( 'end' === at || ! hasCursorRef.current ) {
+					editor.selection.select( editor.getBody(), true );
+					editor.selection.collapse( false );
+				}
+
+				editor.insertContent( html );
+				reportChange( editor );
 			},
 		} ) );
 

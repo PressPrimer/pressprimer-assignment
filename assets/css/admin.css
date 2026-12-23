@@ -1066,3 +1066,8 @@ a.ant-btn-default:focus {
 	background: #f6ffed;
 	color: #389e0d;
 }
+
+/* Add-on panels on the submission page */
+.ppa-detail-slots .ppa-grading-slot {
+	margin-bottom: 16px;
+}

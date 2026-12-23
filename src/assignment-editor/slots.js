@@ -24,6 +24,7 @@ import {
 	useSyncExternalStore,
 } from '@wordpress/element';
 import { Form } from 'antd';
+import { getRegistry, hasCapability } from '../shared/slotRegistry';
 
 /** The slots, with the editor tab each one is on. An assignment.tab slot is its own tab. */
 const SLOT_TABS = {
@@ -36,85 +37,17 @@ const SLOT_TABS = {
 /** The editor's own fields that a slot can lock, hide or explain. */
 const LOCKABLE_FIELDS = [ 'max_points', 'passing_score', 'grading_guidelines' ];
 
-const createRegistry = () => {
-	const defs = new Map();
-	const listeners = new Set();
-	let version = 0;
-	let nextSeq = 0;
-
-	return {
-		register( slotId, def ) {
-			if (
-				! Object.hasOwn( SLOT_TABS, slotId ) ||
-				! def?.key ||
-				! def.Component
-			) {
-				return false;
-			}
-
-			const id = `${ slotId }:${ def.key }`;
-			version++;
-
-			// The same key again replaces the slot, in its old place.
-			defs.set( id, {
-				...def,
-				id,
-				slotId,
-				uid: `${ id }:${ version }`,
-				tab: SLOT_TABS[ slotId ] || id,
-				order: Number.isFinite( def.order ) ? def.order : 10,
-				surfaces: def.surfaces || [ 'admin' ],
-				seq: defs.get( id )?.seq ?? nextSeq++,
-			} );
-			listeners.forEach( ( listener ) => listener() );
-			return true;
-		},
-		list: ( slotId, surface ) =>
-			[ ...defs.values() ]
-				.filter(
-					( def ) =>
-						def.slotId === slotId &&
-						def.surfaces.includes( surface )
-				)
-				.sort( ( a, b ) => a.order - b.order || a.seq - b.seq ),
-		subscribe( listener ) {
-			listeners.add( listener );
-			return () => listeners.delete( listener );
-		},
-		getVersion: () => version,
-	};
-};
-
 /**
  * Get the page's slot registry, creating it and registerSlot() on first use.
  *
  * @return {Object} Registry.
  */
-export const getSlotRegistry = () => {
-	window.PPA = window.PPA || {};
-	window.PPA.editors = window.PPA.editors || {};
-	const { editors } = window.PPA;
-
-	if ( ! editors.slotRegistry ) {
-		editors.slotRegistry = createRegistry();
-
-		/**
-		 * Add a panel or tab to the assignment editor.
-		 *
-		 * @param {string} slotId One of SLOT_TABS.
-		 * @param {Object} def    { key, order, label, surfaces, capability, isVisible, Component }.
-		 * @return {boolean} False when the slot ID is unknown, or the key or component is missing.
-		 */
-		editors.registerSlot = editors.slotRegistry.register;
-
-		// What add-ons registered before this script loaded.
-		editors.queuedSlots?.forEach( ( slot ) =>
-			editors.registerSlot( ...slot )
-		);
-	}
-
-	return editors.slotRegistry;
-};
+export const getSlotRegistry = () =>
+	getRegistry( 'editors', ( slotId, id ) =>
+		Object.hasOwn( SLOT_TABS, slotId )
+			? { tab: SLOT_TABS[ slotId ] || id }
+			: null
+	);
 
 /**
  * Check whether an add-on registered a slot, visible or not.
@@ -125,31 +58,7 @@ export const getSlotRegistry = () => {
  * @return {boolean} True when it did.
  */
 export const hasSlot = ( slotId, key, surface ) =>
-	getSlotRegistry()
-		.list( slotId, surface )
-		.some( ( def ) => def.key === key );
-
-/**
- * Check a slot's capability. The server still guards the data itself.
- *
- * @param {string} capability Capability name, or empty for none.
- * @param {Object} site       The editor data's site flags.
- * @return {boolean} False for a capability the editor doesn't know.
- */
-const hasCapability = ( capability, site ) => {
-	if ( ! capability ) {
-		return true;
-	}
-
-	if ( 'manage_options' === capability ) {
-		return site.isAdmin;
-	}
-
-	return !! (
-		site.userCan[ capability ] ||
-		site.userCan[ capability.replace( /^pressprimer_assignment_/, '' ) ]
-	);
-};
+	getSlotRegistry().has( slotId, key, surface );
 
 /**
  * Get the slots to show, in order. Re-renders when that changes.

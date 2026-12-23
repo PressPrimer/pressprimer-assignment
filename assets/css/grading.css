@@ -139,3 +139,16 @@
 	font-size: 13px;
 	padding: 4px 12px;
 }
+
+/* Add-on panels */
+.ppa-grading-header-center .ppa-grading-slot {
+	margin-inline-start: 12px;
+}
+
+.ppa-grading-document-slots .ppa-grading-slot {
+	padding: 0 16px 16px;
+}
+
+.ppa-feedback-section .ppa-grading-slot {
+	margin-bottom: 8px;
+}

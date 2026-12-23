@@ -1,8 +1,8 @@
 /**
- * Lets add-ons register editor panels before the editor has loaded
+ * Lets add-ons register editor and grading panels before those screens have loaded
  *
  * Add-on scripts depend on this handle (ppa-registries). What they register
- * waits here until the editor's own script takes over.
+ * waits here until the screen's own script takes over.
  *
  * @package
  * @since 3.0.0
@@ -10,14 +10,15 @@
 
 ( function () {
 	window.PPA = window.PPA || {};
-	window.PPA.editors = window.PPA.editors || {};
 
-	const editors = window.PPA.editors;
+	[ 'editors', 'grading' ].forEach( function ( name ) {
+		const screen = ( window.PPA[ name ] = window.PPA[ name ] || {} );
 
-	if ( ! editors.registerSlot ) {
-		editors.queuedSlots = [];
-		editors.registerSlot = function ( slotId, def ) {
-			editors.queuedSlots.push( [ slotId, def ] );
-		};
-	}
+		if ( ! screen.registerSlot ) {
+			screen.queuedSlots = [];
+			screen.registerSlot = function ( slotId, def ) {
+				screen.queuedSlots.push( [ slotId, def ] );
+			};
+		}
+	} );
 } )();

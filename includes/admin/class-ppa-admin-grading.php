@@ -311,7 +311,7 @@ class PressPrimer_Assignment_Admin_Grading {
 		$asset_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/grading-interface.asset.php';
 		if ( file_exists( $asset_file ) ) {
 			$asset                 = require $asset_file;
-			$asset['dependencies'] = array_unique( array_merge( $asset['dependencies'], [ 'wp-editor' ] ) );
+			$asset['dependencies'] = array_unique( array_merge( $asset['dependencies'], [ 'wp-editor', PressPrimer_Assignment_Portable_Bundles::REGISTRIES_HANDLE ] ) );
 
 			wp_enqueue_script(
 				'ppa-grading-interface',
@@ -349,7 +349,7 @@ class PressPrimer_Assignment_Admin_Grading {
 			wp_enqueue_script(
 				'ppa-grading-interface',
 				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/grading-interface.js',
-				[ 'wp-element', 'wp-i18n', 'wp-api-fetch', 'wp-editor' ],
+				[ 'wp-element', 'wp-i18n', 'wp-api-fetch', 'wp-editor', PressPrimer_Assignment_Portable_Bundles::REGISTRIES_HANDLE ],
 				PRESSPRIMER_ASSIGNMENT_VERSION,
 				true
 			);

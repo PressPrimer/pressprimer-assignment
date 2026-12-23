@@ -323,7 +323,8 @@ class PressPrimer_Assignment_Admin_Submissions {
 		// Enqueue the built React bundle.
 		$asset_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/submission-detail.asset.php';
 		if ( file_exists( $asset_file ) ) {
-			$asset = require $asset_file;
+			$asset                   = require $asset_file;
+			$asset['dependencies'][] = PressPrimer_Assignment_Portable_Bundles::REGISTRIES_HANDLE;
 
 			wp_enqueue_script(
 				'ppa-submission-detail',
@@ -347,7 +348,7 @@ class PressPrimer_Assignment_Admin_Submissions {
 			wp_enqueue_script(
 				'ppa-submission-detail',
 				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/submission-detail.js',
-				[ 'wp-element', 'wp-i18n', 'wp-api-fetch' ],
+				[ 'wp-element', 'wp-i18n', 'wp-api-fetch', PressPrimer_Assignment_Portable_Bundles::REGISTRIES_HANDLE ],
 				PRESSPRIMER_ASSIGNMENT_VERSION,
 				true
 			);

@@ -27,6 +27,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 class PressPrimer_Assignment_Grading_Service {
 
 	/**
+	 * Whether save_extras() opened a transaction that's still open
+	 *
+	 * @since 3.0.0
+	 * @var bool
+	 */
+	private $in_transaction = false;
+
+	/**
 	 * Grade a submission
 	 *
 	 * Validates the score, determines pass/fail, updates the
@@ -38,9 +46,15 @@ class PressPrimer_Assignment_Grading_Service {
 	 * @param float       $score              Score to assign.
 	 * @param string|null $feedback           Grader feedback text, or null to keep the stored feedback (3.0).
 	 * @param int         $grading_time_delta Active grading seconds to add (0 to skip).
+	 * @param array       $args               {
+	 *     Optional. Added in 3.0.0.
+	 *
+	 *     @type array  $extras Data add-ons sent with the grade, by key.
+	 *     @type string $source Where the save comes from: 'rest' (default) or 'wrapper'.
+	 * }
 	 * @return array|WP_Error Result array on success, WP_Error on failure.
 	 */
-	public function grade( $submission_id, $score, $feedback, $grading_time_delta = 0 ) {
+	public function grade( $submission_id, $score, $feedback, $grading_time_delta = 0, $args = [] ) {
 		$submission_id = absint( $submission_id );
 
 		// Validate submission exists.
@@ -85,6 +99,13 @@ class PressPrimer_Assignment_Grading_Service {
 		 * @param int $submission_id The submission ID.
 		 */
 		do_action( 'pressprimer_assignment_before_grade', $submission_id );
+
+		// Add-on data and the grade are saved together, or not at all.
+		$extras_result = $this->save_extras( $submission, $args );
+
+		if ( is_wp_error( $extras_result ) ) {
+			return $extras_result;
+		}
 
 		// Apply the late penalty (2.2, feature 009). The grader
 		// enters the raw score; when the assignment's late policy is
@@ -146,6 +167,10 @@ class PressPrimer_Assignment_Grading_Service {
 		}
 
 		$save_result = $submission->save();
+
+		// Before the actions below, so that what they do, such as sending
+		// email, never happens for a grade that's undone.
+		$this->end_transaction( ! is_wp_error( $save_result ) );
 
 		if ( is_wp_error( $save_result ) ) {
 			return $save_result;
@@ -231,6 +256,141 @@ class PressPrimer_Assignment_Grading_Service {
 			'grader_id'     => $submission->grader_id,
 			'graded_at'     => $submission->graded_at,
 		];
+	}
+
+	/**
+	 * Save feedback without a grade
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission         Submission.
+	 * @param string|null                       $feedback           Feedback HTML, or null to keep the stored feedback.
+	 * @param int                               $grading_time_delta Seconds spent grading since the last save.
+	 * @param array                             $args               As for grade().
+	 * @return true|WP_Error True, or why it wasn't saved.
+	 */
+	public function save_feedback( $submission, $feedback, $grading_time_delta = 0, $args = [] ) {
+		$extras_result = $this->save_extras( $submission, $args );
+
+		if ( is_wp_error( $extras_result ) ) {
+			return $extras_result;
+		}
+
+		if ( null !== $feedback ) {
+			$submission->feedback = wp_kses_post( $feedback );
+		}
+
+		if ( absint( $grading_time_delta ) > 0 ) {
+			$submission->grading_time_seconds = absint( $submission->grading_time_seconds ) + absint( $grading_time_delta );
+		}
+
+		$result = $submission->save();
+		$this->end_transaction( ! is_wp_error( $result ) );
+
+		return is_wp_error( $result ) ? $result : true;
+	}
+
+	/**
+	 * Let add-ons save the data they sent with a grade
+	 *
+	 * Opens a transaction and leaves it open for the grade. Without add-on
+	 * data nothing happens.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission Submission.
+	 * @param array                             $args       As for grade().
+	 * @return true|WP_Error True, or the first add-on's error. The transaction is closed then.
+	 */
+	private function save_extras( $submission, $args ) {
+		global $wpdb;
+
+		$extras = isset( $args['extras'] ) ? (array) $args['extras'] : [];
+
+		if ( ! $extras ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query( 'START TRANSACTION' );
+		$this->in_transaction = true;
+
+		/**
+		 * Filters the result of saving the data add-ons sent with a grade.
+		 *
+		 * Check and save your data here, under your own key in $extras. It
+		 * comes from the browser as it is: sanitize every value. The user may
+		 * grade this submission; that's checked already. The grade is saved
+		 * next, in the same transaction, and an error undoes both.
+		 *
+		 * Return $result as it is when it's an error already, or when your key
+		 * isn't there. Don't send email or call other sites from here: the
+		 * grade isn't saved yet.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param true|WP_Error                     $result     True so far, or another add-on's error.
+		 * @param array                             $extras     Data by key.
+		 * @param PressPrimer_Assignment_Submission $submission Submission, before the new grade.
+		 * @param int                               $user_id    Who is grading.
+		 * @param array                             $context    {
+		 *     @type string $graded_by 'teacher' or 'ai'.
+		 *     @type bool   $regrade   Whether a returned grade is being changed.
+		 *     @type string $source    'rest' or 'wrapper'.
+		 * }
+		 */
+		try {
+			$result = apply_filters(
+				'pressprimer_assignment_grading_extras',
+				true,
+				$extras,
+				$submission,
+				get_current_user_id(),
+				[
+					'graded_by' => 'teacher',
+					'regrade'   => false,
+					'source'    => isset( $args['source'] ) ? $args['source'] : 'rest',
+				]
+			);
+		} catch ( Throwable $error ) {
+			// Don't leave the transaction open for whoever catches this.
+			$this->end_transaction( false );
+			throw $error;
+		}
+
+		if ( false === $result ) {
+			$result = new WP_Error( 'pressprimer_assignment_extras_failed', __( 'An add-on couldn’t save its part, so nothing was saved.', 'pressprimer-assignment' ) );
+		}
+
+		if ( is_wp_error( $result ) ) {
+			$this->end_transaction( false );
+			return $result;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Close the transaction, if save_extras() opened one
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param bool $keep Whether to keep the changes.
+	 */
+	private function end_transaction( $keep ) {
+		global $wpdb;
+
+		if ( $this->in_transaction ) {
+			$this->in_transaction = false;
+
+			if ( $keep ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->query( 'COMMIT' );
+			} else {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->query( 'ROLLBACK' );
+			}
+		}
 	}
 
 	/**
