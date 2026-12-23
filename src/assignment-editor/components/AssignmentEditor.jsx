@@ -38,6 +38,7 @@ import {
 	getLegacyRubricEditor,
 	setLegacyAssignmentId,
 } from '../legacyAddons';
+import { getErrorMessage } from '../../shared/utils/errorMessage';
 import { getPopupContainer as getShellPopupContainer } from '../../shell/theme';
 import SettingsPanel from './SettingsPanel';
 import SchedulingPanel from './SchedulingPanel';
@@ -262,8 +263,10 @@ const AssignmentEditor = ( {
 			} );
 		} catch ( error ) {
 			message.error(
-				error.message ||
+				getErrorMessage(
+					error,
 					__( 'Failed to save assignment.', 'pressprimer-assignment' )
+				)
 			);
 			if ( error.data?.field ) {
 				setActiveTab( getFieldTab( error.data.field ) );
@@ -417,11 +420,13 @@ const AssignmentEditor = ( {
 			setDuplicating( false );
 		} catch ( error ) {
 			message.error(
-				error.message ||
+				getErrorMessage(
+					error,
 					__(
 						'Failed to duplicate assignment.',
 						'pressprimer-assignment'
 					)
+				)
 			);
 			setDuplicating( false );
 		}

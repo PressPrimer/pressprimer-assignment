@@ -26,6 +26,7 @@ import {
 	PlusOutlined,
 	QuestionCircleOutlined,
 } from '@ant-design/icons';
+import { getErrorMessage } from '../../shared/utils/errorMessage';
 
 const { Title, Text } = Typography;
 
@@ -148,8 +149,10 @@ const CategoriesPanel = ( {
 			);
 		} catch ( error ) {
 			message.error(
-				error.message ||
+				getErrorMessage(
+					error,
 					__( 'Failed to create category.', 'pressprimer-assignment' )
+				)
 			);
 		} finally {
 			setCreatingCategory( false );
@@ -190,8 +193,10 @@ const CategoriesPanel = ( {
 			);
 		} catch ( error ) {
 			message.error(
-				error.message ||
+				getErrorMessage(
+					error,
 					__( 'Failed to create tag.', 'pressprimer-assignment' )
+				)
 			);
 		} finally {
 			setCreatingTag( false );
