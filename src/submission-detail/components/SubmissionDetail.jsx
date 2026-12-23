@@ -37,8 +37,8 @@ import { useGradingContext } from '../../grading/GradingContext';
 import GradingSlots from '../../grading/GradingSlots';
 import { createReadOnlyGrade } from '../../grading/gradeApi';
 import { useSlotHost } from '../../grading/slots';
+import SubmissionDocuments from '../../grading/SubmissionDocuments';
 import SubmissionLoader from '../../grading/SubmissionLoader';
-import DocumentPanel from '../../shared/components/viewers/DocumentPanel';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -341,36 +341,14 @@ const Detail = ( { submissionId, data } ) => {
 					style={ { marginBottom: 16 } }
 					bodyStyle={ { padding: 0 } }
 				>
-					<DocumentPanel
+					<SubmissionDocuments
+						context="detail"
+						submission={ submission }
 						files={ files }
-						textContent={ submission.text_content }
-						wordCount={ submission.word_count }
-						/*
-						 * Re-extract is an instructor-only recovery tool —
-						 * it overwrites extracted_text in place. Allow it
-						 * only on pre-grade statuses so we never silently
-						 * change the text the grader actually read.
-						 */
-						canReExtract={
-							submission.status === 'submitted' ||
-							submission.status === 'grading'
-						}
-						onFileUpdate={ ( fileId, result ) => {
-							setFiles( ( prev ) =>
-								prev.map( ( f ) =>
-									f.id === fileId
-										? {
-												...f,
-												extraction_method:
-													result.method,
-												extraction_quality:
-													result.quality,
-												extraction_error: result.error,
-										  }
-										: f
-								)
-							);
-						} }
+						onFilesChange={ setFiles }
+						data={ data }
+						services={ slotHost.viewerServices }
+						readOnly
 					/>
 				</Card>
 			) }

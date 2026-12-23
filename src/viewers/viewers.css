@@ -1,0 +1,453 @@
+/**
+ * Document viewers
+ *
+ * wp-admin, the dashboard and the learner's assignment page all use this. The
+ * dashboard's and the assignment's theme set the variables; without them the
+ * controls look like Ant Design's.
+ *
+ * @package PressPrimer_Assignment
+ * @since 3.0.0
+ */
+
+.ppa-document-panel {
+	--ppa-viewer-primary: var(--ppa-primary, #1677ff);
+	--ppa-viewer-text: var(--ppa-text, rgba(0, 0, 0, 0.88));
+	--ppa-viewer-muted: var(--ppa-text-secondary, #666);
+	--ppa-viewer-surface: var(--ppa-background, #fff);
+	--ppa-viewer-bar: var(--ppa-background-gray, #fafafa);
+	--ppa-viewer-line: var(--ppa-border-light, #f0f0f0);
+	--ppa-viewer-border: var(--ppa-border, #d9d9d9);
+
+	color: var(--ppa-viewer-text);
+	font-size: 14px;
+	line-height: 1.5714;
+}
+
+/* Tabs */
+
+.ppa-document-panel .ppa-viewer-tabs {
+	display: flex;
+	gap: 32px;
+	margin-bottom: 16px;
+	padding: 0 12px;
+	overflow-x: auto;
+	border-bottom: 1px solid var(--ppa-viewer-line);
+}
+
+.ppa-document-panel .ppa-viewer-tabs button {
+	flex: none;
+	margin: 0;
+	padding: 8px 0;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.ppa-document-panel .ppa-viewer-tabs button:hover {
+	color: var(--ppa-viewer-primary);
+}
+
+.ppa-document-panel .ppa-viewer-tabs button[aria-selected="true"] {
+	border-bottom-color: var(--ppa-viewer-primary);
+	color: var(--ppa-viewer-primary);
+	text-shadow: 0 0 0.25px currentcolor;
+}
+
+.ppa-document-panel .ppa-viewer-tabs .anticon {
+	margin-inline-end: 4px;
+}
+
+/* Bars above and below a document */
+
+.ppa-document-panel .ppa-viewer-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--ppa-viewer-line);
+	background: var(--ppa-viewer-bar);
+	color: var(--ppa-viewer-muted);
+	font-size: 13px;
+}
+
+.ppa-document-panel .ppa-document-header .ppa-viewer-toolbar {
+	padding-block: 8px;
+}
+
+.ppa-document-panel .ppa-document-header .ppa-viewer-toolbar > span {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.ppa-document-panel .ppa-document-header strong {
+	overflow: hidden;
+	max-width: 100%;
+	color: var(--ppa-viewer-text);
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ppa-document-panel .ppa-viewer-toolbar-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.ppa-document-panel .ppa-document-notice {
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--ppa-viewer-line);
+}
+
+.ppa-document-panel .ppa-viewer-footnote {
+	padding: 6px 12px;
+	border-top: 1px solid var(--ppa-viewer-line);
+	background: var(--ppa-viewer-bar);
+	color: var(--ppa-viewer-muted);
+	font-size: 12px;
+}
+
+/* Controls */
+
+.ppa-document-panel .ppa-viewer-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	box-sizing: border-box;
+	min-width: 24px;
+	height: 24px;
+	min-height: 0;
+	margin: 0;
+	padding: 0 7px;
+	border: 1px solid var(--ppa-viewer-border);
+	border-radius: 4px;
+	background: var(--ppa-viewer-surface);
+	box-shadow: 0 2px 0 rgba(0, 0, 0, 0.02);
+	color: var(--ppa-viewer-text);
+	font-family: inherit;
+	font-size: 14px;
+	font-weight: 400;
+	line-height: 1;
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.ppa-document-panel
+	.ppa-viewer-button:not(:has(span + span, span:not(.anticon))) {
+	padding: 0;
+}
+
+.ppa-document-panel .ppa-viewer-button:hover:not(:disabled) {
+	border-color: var(--ppa-viewer-primary);
+	color: var(--ppa-viewer-primary);
+}
+
+.ppa-document-panel .ppa-viewer-button:disabled {
+	background: var(--ppa-viewer-bar);
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.ppa-document-panel .ppa-viewer-button-primary {
+	height: 32px;
+	padding: 0 15px;
+	border-color: var(--ppa-viewer-primary);
+	border-radius: 6px;
+	background: var(--ppa-viewer-primary);
+	color: #fff;
+}
+
+.ppa-document-panel .ppa-viewer-button-primary:hover:not(:disabled) {
+	background: var(--ppa-primary-hover, #4096ff);
+	color: #fff;
+}
+
+.ppa-document-panel
+	:is(
+		.ppa-viewer-button,
+		.ppa-viewer-tabs button,
+		.ppa-viewer-switch button
+	):focus-visible {
+	outline: 2px solid var(--ppa-viewer-primary);
+	outline-offset: 1px;
+}
+
+.ppa-document-panel .ppa-viewer-tabs button:focus-visible {
+	outline-offset: -2px;
+}
+
+.ppa-document-panel .ppa-viewer-switch {
+	display: inline-flex;
+	padding: 2px;
+	border-radius: 4px;
+	background: var(--ppa-viewer-line);
+}
+
+.ppa-document-panel .ppa-viewer-switch button {
+	min-height: 0;
+	margin: 0;
+	padding: 0 7px;
+	border: 0;
+	border-radius: 3px;
+	background: none;
+	box-shadow: none;
+	color: var(--ppa-viewer-muted);
+	font: inherit;
+	font-size: 14px;
+	line-height: 20px;
+	cursor: pointer;
+}
+
+.ppa-document-panel .ppa-viewer-switch button[aria-pressed="true"] {
+	background: var(--ppa-viewer-surface);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+	color: var(--ppa-viewer-text);
+}
+
+.ppa-document-panel .ppa-viewer-badge {
+	padding: 0 7px;
+	border: 1px solid var(--ppa-viewer-border);
+	border-radius: 4px;
+	background: var(--ppa-viewer-bar);
+	color: var(--ppa-viewer-text);
+	font-size: 11px;
+	line-height: 18px;
+}
+
+.ppa-document-panel .ppa-viewer-badge-0 {
+	border-color: #ffa39e;
+	background: #fff1f0;
+	color: #cf1322;
+}
+
+.ppa-document-panel .ppa-viewer-badge-1 {
+	border-color: #ffd591;
+	background: #fff7e6;
+	color: #ad4e00;
+}
+
+.ppa-document-panel .ppa-viewer-badge-2 {
+	border-color: #ffe58f;
+	background: #fffbe6;
+	color: #874d00;
+}
+
+.ppa-document-panel .ppa-viewer-badge-3 {
+	border-color: #b7eb8f;
+	background: #f6ffed;
+	color: #237804;
+}
+
+/* Messages */
+
+.ppa-document-panel .ppa-viewer-loading {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 300px;
+	color: var(--ppa-viewer-primary);
+}
+
+.ppa-document-panel .ppa-viewer-loading .anticon {
+	font-size: 20px;
+}
+
+.ppa-document-panel .ppa-viewer-notice {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	margin: 8px 12px;
+	padding: 8px 12px;
+	border: 1px solid var(--ppa-info, #91caff);
+	border-radius: 8px;
+	background: var(--ppa-info-light, #e6f4ff);
+	color: var(--ppa-viewer-text);
+	text-align: start;
+}
+
+.ppa-document-panel .ppa-viewer-notice > div {
+	flex: 1;
+}
+
+.ppa-document-panel .ppa-viewer-notice strong {
+	font-weight: 400;
+}
+
+.ppa-document-panel .ppa-viewer-notice p {
+	margin: 4px 0 0;
+}
+
+.ppa-document-panel .ppa-viewer-notice > .anticon {
+	margin-top: 4px;
+	color: var(--ppa-info, #1677ff);
+}
+
+.ppa-document-panel .ppa-viewer-notice-warning {
+	border-color: var(--ppa-warning, #ffe58f);
+	background: var(--ppa-warning-light, #fffbe6);
+}
+
+.ppa-document-panel .ppa-viewer-notice-warning > .anticon {
+	color: var(--ppa-warning, #faad14);
+}
+
+.ppa-document-panel .ppa-viewer-fallback {
+	padding: 40px;
+	text-align: center;
+}
+
+.ppa-document-panel .ppa-viewer-fallback .ppa-viewer-notice {
+	margin: 0 0 16px;
+}
+
+.ppa-document-panel .ppa-viewer-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	padding: 32px;
+	color: var(--ppa-viewer-muted);
+}
+
+.ppa-document-panel .ppa-viewer-empty .anticon {
+	font-size: 40px;
+	opacity: 0.4;
+}
+
+/* Documents */
+
+.ppa-document-viewer {
+	min-height: 400px;
+	overflow: auto;
+	background: #fff;
+}
+
+.ppa-document-panel :is(.ppa-viewer-page, .ppa-viewer-text, .ppa-viewer-stage) {
+	max-height: calc(100vh - var(--ppa-viewer-offset, 280px));
+	overflow: auto;
+}
+
+.ppa-document-panel .ppa-viewer-page {
+	padding: 24px 32px;
+	color: rgba(0, 0, 0, 0.88);
+	font-size: 14px;
+	line-height: 1.6;
+}
+
+.ppa-document-panel .ppa-text-content-body {
+	line-height: 1.8;
+}
+
+.ppa-document-panel .ppa-viewer-page :is(img, svg) {
+	max-width: 100%;
+	height: auto;
+}
+
+.ppa-document-panel .ppa-viewer-text {
+	margin: 0;
+	padding: 16px 24px;
+	border: 0;
+	background: #fff;
+	color: rgba(0, 0, 0, 0.88);
+	font:
+		13px/1.6 SFMono-Regular,
+		Consolas,
+		"Liberation Mono",
+		Menlo,
+		monospace;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.ppa-document-panel .ppa-viewer-stage {
+	position: relative;
+	padding: 16px;
+	background: #e8e8e8;
+}
+
+.ppa-document-panel .ppa-viewer-pages canvas {
+	display: block;
+	margin: 0 auto 16px;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+
+.ppa-document-panel .ppa-viewer-stage-image {
+	background: #f5f5f5;
+	text-align: center;
+}
+
+.ppa-document-panel .ppa-viewer-stage-image img {
+	max-width: 100%;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+	transform-origin: top center;
+	transition: transform 0.2s ease;
+}
+
+.ppa-document-panel .ppa-viewer-stage-slides {
+	min-height: 200px;
+	text-align: center;
+}
+
+.ppa-document-panel .ppa-viewer-stage-slides canvas {
+	background: #fff;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+
+.ppa-document-panel .ppa-viewer-stage-slides .ppa-viewer-loading {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	min-height: 200px;
+}
+
+.ppa-document-panel .ppa-viewer-slide-text {
+	max-width: 700px;
+	min-height: 200px;
+	margin: 0 auto;
+	padding: 20px 24px;
+	background: #fff;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+	color: rgba(0, 0, 0, 0.88);
+	line-height: 1.6;
+	text-align: start;
+}
+
+.ppa-document-panel .ppa-viewer-slide-text ul {
+	margin: 0;
+	padding-inline-start: 20px;
+	list-style: disc;
+}
+
+.ppa-document-panel .ppa-viewer-slide-notes {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid #f0f0f0;
+	color: #50575e;
+}
+
+@media print {
+	.ppa-document-panel :is(.ppa-viewer-tabs, .ppa-viewer-toolbar-buttons) {
+		display: none;
+	}
+
+	.ppa-document-panel
+		:is(.ppa-viewer-page, .ppa-viewer-text, .ppa-viewer-stage) {
+		max-height: none;
+		overflow: visible;
+	}
+}

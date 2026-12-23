@@ -334,15 +334,13 @@ class PressPrimer_Assignment_Admin_Submissions {
 				true
 			);
 
-			$style_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/style-submission-detail.css';
-			if ( file_exists( $style_file ) ) {
-				wp_enqueue_style(
-					'ppa-submission-detail',
-					PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/style-submission-detail.css',
-					[],
-					$asset['version']
-				);
-			}
+			// The styles that its components import.
+			wp_enqueue_style(
+				'ppa-submission-detail',
+				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/submission-detail.css',
+				[],
+				$asset['version']
+			);
 		} else {
 			// Fallback: use wp-element, wp-i18n, wp-api-fetch as dependencies.
 			wp_enqueue_script(

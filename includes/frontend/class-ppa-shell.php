@@ -369,6 +369,10 @@ class PressPrimer_Assignment_Shell {
 			wp_add_inline_style( 'ppa-shell-theme', $overrides );
 		}
 
+		if ( is_user_logged_in() ) {
+			PressPrimer_Assignment_Portable_Bundles::enqueue_viewers();
+		}
+
 		foreach ( array_unique( wp_list_pluck( self::get_visible_screens(), 'handle' ) ) as $handle ) {
 			wp_enqueue_script( $handle );
 		}

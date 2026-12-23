@@ -9,13 +9,9 @@
  * @since 1.0.0
  */
 
-import { useState, useEffect } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import { Spin, Button, Alert } from 'antd';
-import { DownloadOutlined } from '@ant-design/icons';
-import JSZip from 'jszip';
-import { useGradingContext } from '../../../grading/GradingContext';
-import { appendNonce } from '../../utils/nonce';
+import HtmlViewer from './HtmlViewer';
+import { getLibrary } from './libraries';
 
 // ODF XML namespace URIs.
 const NS_STYLE = 'urn:oasis:names:tc:opendocument:xmlns:style:1.0';
@@ -294,146 +290,31 @@ const parseOdfToHtml = ( xmlString ) => {
 	return processBody( bodyElements[ 0 ] );
 };
 
+const convert = async ( arrayBuffer ) => {
+	const JSZip = await getLibrary( 'zip' );
+	const zip = await JSZip.loadAsync( arrayBuffer );
+	const contentXml = zip.file( 'content.xml' );
+
+	if ( ! contentXml ) {
+		throw new Error(
+			__(
+				'Invalid ODT file: content.xml not found.',
+				'pressprimer-assignment'
+			)
+		);
+	}
+
+	return { html: parseOdfToHtml( await contentXml.async( 'string' ) ) };
+};
+
 /**
  * OdtViewer component
  *
- * @param {Object} props     Component props.
- * @param {string} props.url Download URL for the ODT file.
+ * @param {Object} props Viewer props.
  * @return {JSX.Element} Rendered component.
  */
-const OdtViewer = ( { url } ) => {
-	const { restNonce } = useGradingContext();
-	const [ loading, setLoading ] = useState( true );
-	const [ error, setError ] = useState( null );
-	const [ html, setHtml ] = useState( '' );
-
-	useEffect( () => {
-		let cancelled = false;
-
-		const loadOdt = async () => {
-			setLoading( true );
-			setError( null );
-
-			try {
-				const response = await window.fetch( url, {
-					credentials: 'same-origin',
-					headers: {
-						'X-WP-Nonce': restNonce,
-					},
-				} );
-
-				if ( ! response.ok ) {
-					throw new Error(
-						`HTTP ${ response.status }: ${ response.statusText }`
-					);
-				}
-
-				const arrayBuffer = await response.arrayBuffer();
-
-				if ( cancelled ) {
-					return;
-				}
-
-				// Unzip the ODT and extract content.xml.
-				const zip = await JSZip.loadAsync( arrayBuffer );
-				const contentXml = zip.file( 'content.xml' );
-
-				if ( ! contentXml ) {
-					throw new Error(
-						__(
-							'Invalid ODT file: content.xml not found.',
-							'pressprimer-assignment'
-						)
-					);
-				}
-
-				const xmlString = await contentXml.async( 'string' );
-
-				if ( cancelled ) {
-					return;
-				}
-
-				// Parse ODF XML into HTML.
-				const renderedHtml = parseOdfToHtml( xmlString );
-				setHtml( renderedHtml );
-				setLoading( false );
-			} catch ( loadError ) {
-				if ( ! cancelled ) {
-					setError(
-						loadError.message ||
-							__(
-								'Failed to load document.',
-								'pressprimer-assignment'
-							)
-					);
-					setLoading( false );
-				}
-			}
-		};
-
-		loadOdt();
-
-		return () => {
-			cancelled = true;
-		};
-	}, [ url, restNonce ] );
-
-	if ( loading ) {
-		return (
-			<div
-				style={ {
-					display: 'flex',
-					justifyContent: 'center',
-					alignItems: 'center',
-					minHeight: 300,
-				} }
-			>
-				<Spin
-					tip={ __( 'Loading document…', 'pressprimer-assignment' ) }
-				/>
-			</div>
-		);
-	}
-
-	if ( error ) {
-		return (
-			<div style={ { padding: 40, textAlign: 'center' } }>
-				<Alert
-					message={ __(
-						'Could not preview document',
-						'pressprimer-assignment'
-					) }
-					description={ error }
-					type="warning"
-					showIcon
-					style={ { marginBottom: 16 } }
-				/>
-				<Button
-					type="primary"
-					icon={ <DownloadOutlined /> }
-					href={ appendNonce( url, restNonce ) }
-				>
-					{ __( 'Download File', 'pressprimer-assignment' ) }
-				</Button>
-			</div>
-		);
-	}
-
-	return (
-		<div className="ppa-odt-viewer">
-			<div
-				className="ppa-odt-content"
-				style={ {
-					padding: '24px 32px',
-					maxHeight: 'calc(100vh - 280px)',
-					overflow: 'auto',
-					lineHeight: 1.6,
-					fontSize: 14,
-				} }
-				dangerouslySetInnerHTML={ { __html: html } }
-			/>
-		</div>
-	);
-};
+const OdtViewer = ( props ) => (
+	<HtmlViewer { ...props } type="odt" convert={ convert } />
+);
 
 export default OdtViewer;

@@ -15,16 +15,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Portable bundles class
  *
- * Lets a page outside wp-admin open the assignment editor without loading it
- * on every visit. The page gets a small loader and a manifest. The loader adds
- * the editor, and the add-on scripts that go with it, when it's first needed.
+ * Lets a page outside wp-admin open the assignment editor or the document
+ * viewers without loading them on every visit. The page gets a small loader and
+ * a manifest. The loader adds the bundle, and the add-on scripts that go with
+ * it, when it's first needed.
  *
  * @since 3.0.0
  */
 class PressPrimer_Assignment_Portable_Bundles {
 
 	/**
-	 * Lets add-ons register panels before the editor has loaded
+	 * Lets add-ons register panels and viewers before those have loaded
 	 *
 	 * @since 3.0.0
 	 */
@@ -57,7 +58,10 @@ class PressPrimer_Assignment_Portable_Bundles {
 	public static function register_scripts() {
 		wp_register_script( self::REGISTRIES_HANDLE, PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/js/registries.js', [], PRESSPRIMER_ASSIGNMENT_VERSION, true );
 
-		foreach ( [ 'editors', 'editors-loader' ] as $name ) {
+		// The viewers load their libraries from here.
+		wp_add_inline_script( self::REGISTRIES_HANDLE, sprintf( 'window.PPA.viewers.buildUrl = %s;', wp_json_encode( PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/' ) ) );
+
+		foreach ( [ 'editors', 'editors-loader', 'viewers', 'viewers-loader' ] as $name ) {
 			$asset = self::get_asset( $name );
 
 			wp_register_script(
@@ -97,6 +101,77 @@ class PressPrimer_Assignment_Portable_Bundles {
 
 		// WordPress can't add TinyMCE to a page later.
 		wp_enqueue_editor();
+	}
+
+	/**
+	 * Put what the document viewers need on a dashboard page
+	 *
+	 * For learners' own work. The grading screen has the viewers inside.
+	 *
+	 * @since 3.0.0
+	 */
+	public static function enqueue_viewers() {
+		self::enqueue( 'viewers', self::get_learner_viewer_handles() );
+	}
+
+	/**
+	 * Enqueue the document viewers right away, with the add-ons' viewers
+	 *
+	 * For the assignment page, which shows the learner's work when it opens.
+	 *
+	 * @since 3.0.0
+	 */
+	public static function enqueue_viewers_now() {
+		wp_enqueue_script( 'ppa-viewers' );
+		wp_set_script_translations( 'ppa-viewers', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
+		wp_enqueue_style( 'ppa-viewers', PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/viewers.css', [], wp_scripts()->registered['ppa-viewers']->ver );
+
+		// 'surfaces' is about wp-admin and the dashboard.
+		$handles = array_map(
+			static function ( $options ) {
+				unset( $options['surfaces'] );
+				return $options;
+			},
+			self::get_learner_viewer_handles()
+		);
+
+		foreach ( self::get_extension_handles( $handles ) as $handle ) {
+			wp_enqueue_script( $handle );
+
+			if ( wp_style_is( $handle, 'registered' ) ) {
+				wp_enqueue_style( $handle );
+			}
+		}
+	}
+
+	/**
+	 * Get the add-on scripts with viewers for a learner's own work
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array[] Script handle => options.
+	 */
+	private static function get_learner_viewer_handles() {
+		/**
+		 * Filters the add-on scripts that load with the document viewers where a
+		 * learner sees their own work.
+		 *
+		 * They register viewers with window.PPA.viewers.registerViewer(). See
+		 * 'pressprimer_assignment_editor_extension_handles' for how to register
+		 * the scripts.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param array[] $handles Script handle => [ 'contexts' => [ 'learner' ], 'capability' => string, 'surfaces' => [ 'dashboard' ] ]. Only those with the 'learner' context load. The rest is optional.
+		 */
+		$handles = (array) apply_filters( 'pressprimer_assignment_viewer_extension_handles', [] );
+
+		return array_filter(
+			$handles,
+			static function ( $options ) {
+				return in_array( 'learner', (array) ( $options['contexts'] ?? [] ), true );
+			}
+		);
 	}
 
 	/**

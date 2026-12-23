@@ -200,6 +200,8 @@ The plugin bundles the following open-source JavaScript libraries (compiled into
 
 * **PDF.js** (`pdfjs-dist` 3.11.174) — Apache-2.0 by Mozilla — renders PDF submissions in the browser. https://github.com/mozilla/pdf.js
 * **Mammoth** (`mammoth` 1.8.0) — BSD-2-Clause — renders Word (.docx) submissions in the browser. https://github.com/mwilliamson/mammoth.js
+* **RTF.js** (`rtf.js` 3.0.9) — MIT — renders RTF submissions in the browser. https://github.com/tbluemel/rtf.js
+* **DOMPurify** (`dompurify` 3.5.2) — MPL-2.0 or Apache-2.0 — removes anything unsafe from a submitted document before it's shown. https://github.com/cure53/DOMPurify
 * **PptxViewJS** (`pptxviewjs` 1.1.9, pinned) — MIT — renders PowerPoint (.pptx) submissions as slides on a canvas. Rendering is approximate for exotic constructs; the original file is always downloadable. https://github.com/gptsci/pptxviewjs
 * **Chart.js** (`chart.js` 4.x) — MIT — used by PptxViewJS to draw charts embedded in presentations. https://github.com/chartjs/Chart.js
 * **JSZip** (`jszip` 3.x) — MIT — reads the PPTX (ZIP) container in the browser. https://github.com/Stuk/jszip

@@ -30,7 +30,6 @@
 
 import { useState, useEffect, useRef, useCallback } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { Spin, Button, Space, Alert, Segmented, Typography } from 'antd';
 import {
 	LeftOutlined,
 	RightOutlined,
@@ -38,12 +37,8 @@ import {
 	ZoomInOutlined,
 	ZoomOutOutlined,
 } from '@ant-design/icons';
-import { PPTXViewer } from 'pptxviewjs';
-import JSZip from 'jszip';
-import { useGradingContext } from '../../../grading/GradingContext';
-import { appendNonce, appendQueryParam } from '../../utils/nonce';
-
-const { Text } = Typography;
+import { getLibrary } from './libraries';
+import { Button, Loading, Notice, Toolbar } from './ui';
 
 /**
  * DrawingML namespace containing <a:t> text nodes.
@@ -62,6 +57,7 @@ const DRAWINGML_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
  * @return {Promise<Array<{lines: string[], notes: string[]}>>} Per-slide text.
  */
 const extractSlideTexts = async ( arrayBuffer ) => {
+	const JSZip = await getLibrary( 'zip' );
 	const zip = await JSZip.loadAsync( arrayBuffer );
 	const parser = new window.DOMParser();
 
@@ -118,6 +114,11 @@ const MAX_ZOOM = 3.0;
 const ZOOM_STEP = 0.2;
 
 /**
+ * How long charts can take to load, in milliseconds.
+ */
+const CHART_DELAY = 400;
+
+/**
  * Default slide aspect ratio (16:9) when the deck's real size is
  * unavailable.
  */
@@ -154,14 +155,14 @@ const getSlideRatio = ( viewer ) => {
 /**
  * PptxViewer component
  *
- * @param {Object} props     Component props.
- * @param {string} props.url Download URL for the PPTX file.
+ * @param {Object}   props           Viewer props.
+ * @param {Function} props.fetchFile Fetches the file.
+ * @param {Function} props.fileUrl   Gets an address for a link to the file.
  * @return {JSX.Element} Rendered component.
  */
-const PptxViewer = ( { url } ) => {
-	const { restNonce } = useGradingContext();
+const PptxViewer = ( { fetchFile, fileUrl } ) => {
 	const [ loading, setLoading ] = useState( true );
-	const [ error, setError ] = useState( null );
+	const [ hasFailed, setHasFailed ] = useState( false );
 	const [ ready, setReady ] = useState( false );
 	const [ current, setCurrent ] = useState( 0 );
 	const [ total, setTotal ] = useState( 0 );
@@ -239,27 +240,11 @@ const PptxViewer = ( { url } ) => {
 		let cancelled = false;
 
 		const loadPptx = async () => {
-			setLoading( true );
-			setError( null );
-			setReady( false );
-
 			try {
-				// Same nonce'd fetch as the PDF viewer — different surfaces
-				// localize different globals.
-				const response = await window.fetch( url, {
-					credentials: 'same-origin',
-					headers: {
-						'X-WP-Nonce': restNonce,
-					},
-				} );
-
-				if ( ! response.ok ) {
-					throw new Error(
-						`HTTP ${ response.status }: ${ response.statusText }`
-					);
-				}
-
-				const arrayBuffer = await response.arrayBuffer();
+				const [ { PPTXViewer }, arrayBuffer ] = await Promise.all( [
+					getLibrary( 'pptx' ),
+					fetchFile().then( ( response ) => response.arrayBuffer() ),
+				] );
 
 				if ( cancelled ) {
 					return;
@@ -268,6 +253,8 @@ const PptxViewer = ( { url } ) => {
 				const viewer = new PPTXViewer( {
 					canvas: canvasRef.current,
 					backgroundColor: '#ffffff',
+					// It would draw the first slide, whichever one is open.
+					autoChartRerenderDelayMs: 0,
 				} );
 
 				await viewer.loadFile( arrayBuffer );
@@ -298,7 +285,7 @@ const PptxViewer = ( { url } ) => {
 					.catch( () => {} );
 			} catch ( loadError ) {
 				if ( ! cancelled ) {
-					setError( true );
+					setHasFailed( true );
 					setLoading( false );
 				}
 			}
@@ -314,7 +301,9 @@ const PptxViewer = ( { url } ) => {
 			}
 			setReady( false );
 		};
-	}, [ url, restNonce ] );
+		// Once: the document panel makes a new viewer for another file.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [] );
 
 	// (Re)render whenever the viewer becomes ready, the geometry inputs
 	// change (zoom, container width), or the user returns from Text view.
@@ -323,6 +312,21 @@ const PptxViewer = ( { url } ) => {
 			sizeAndRender( currentRef.current );
 		}
 	}, [ ready, zoom, containerWidth, viewMode, sizeAndRender ] );
+
+	// Draw once more shortly after, for charts that weren't ready the first time.
+	const redrawRef = useRef( null );
+	redrawRef.current = () => {
+		if ( viewMode === 'slides' ) {
+			sizeAndRender( currentRef.current );
+		}
+	};
+	useEffect( () => {
+		if ( ! ready ) {
+			return undefined;
+		}
+		const timer = setTimeout( () => redrawRef.current(), CHART_DELAY );
+		return () => clearTimeout( timer );
+	}, [ ready ] );
 
 	/**
 	 * Navigate to a slide index — renders in slides mode, or just moves
@@ -364,35 +368,38 @@ const PptxViewer = ( { url } ) => {
 		}
 	};
 
+	const downloadUrl = fileUrl( { purpose: 'download' } );
+
 	// Download fallback: rendering failures never block grading.
-	if ( error ) {
+	if ( hasFailed ) {
 		return (
-			<div style={ { padding: 24 } }>
-				<Alert
-					type="warning"
-					showIcon
-					message={ __(
+			<div className="ppa-viewer-fallback">
+				<Notice
+					isWarning
+					title={ __(
 						'This presentation could not be previewed.',
-						'pressprimer-assignment'
-					) }
-					description={ __(
-						'The file may use features this viewer does not support. Download it to view in PowerPoint or another application.',
 						'pressprimer-assignment'
 					) }
 					action={
 						<Button
 							icon={ <DownloadOutlined /> }
-							href={ appendNonce(
-								appendQueryParam( url, 'download=1' )
-							) }
+							href={ downloadUrl }
 						>
 							{ __( 'Download', 'pressprimer-assignment' ) }
 						</Button>
 					}
-				/>
+				>
+					{ __(
+						'The file may use features this viewer does not support. Download it to view in PowerPoint or another application.',
+						'pressprimer-assignment'
+					) }
+				</Notice>
 			</div>
 		);
 	}
+
+	const isText = viewMode === 'text';
+	const slide = textSlides[ current ];
 
 	return (
 		/*
@@ -406,266 +413,152 @@ const PptxViewer = ( { url } ) => {
 			className="ppa-pptx-viewer"
 			role="region"
 			aria-label={ __( 'Presentation viewer', 'pressprimer-assignment' ) }
+			/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */
 			tabIndex={ 0 }
 			onKeyDown={ handleKeyDown }
-			style={ { outline: 'none' } }
 		>
-			{ /* Toolbar: counter + navigation + zoom, matching the PDF toolbar. */ }
-			<div
-				style={ {
-					display: 'flex',
-					justifyContent: 'space-between',
-					alignItems: 'center',
-					padding: '6px 12px',
-					borderBottom: '1px solid #f0f0f0',
-					background: '#fafafa',
-					fontSize: 13,
-				} }
+			<Toolbar
+				info={
+					total > 0 &&
+					sprintf(
+						/* translators: 1: current slide number, 2: total slides */
+						__( 'Slide %1$d of %2$d', 'pressprimer-assignment' ),
+						current + 1,
+						total
+					)
+				}
 			>
-				<span style={ { color: '#666' } }>
-					{ total > 0 &&
-						sprintf(
-							/* translators: 1: current slide number, 2: total slides */
-							__(
-								'Slide %1$d of %2$d',
-								'pressprimer-assignment'
-							),
-							current + 1,
-							total
-						) }
+				<span className="ppa-viewer-switch">
+					{ [
+						[ 'slides', __( 'Slides', 'pressprimer-assignment' ) ],
+						[ 'text', __( 'Text', 'pressprimer-assignment' ) ],
+					].map( ( [ mode, label ] ) => (
+						<button
+							key={ mode }
+							type="button"
+							aria-pressed={ viewMode === mode }
+							onClick={ () => setViewMode( mode ) }
+							disabled={ loading }
+						>
+							{ label }
+						</button>
+					) ) }
 				</span>
-				<Space size="small">
-					<Segmented
-						size="small"
-						value={ viewMode }
-						onChange={ setViewMode }
-						disabled={ loading }
-						options={ [
-							{
-								value: 'slides',
-								label: __( 'Slides', 'pressprimer-assignment' ),
-							},
-							{
-								value: 'text',
-								label: __( 'Text', 'pressprimer-assignment' ),
-							},
-						] }
-					/>
-					<Button
-						icon={ <LeftOutlined /> }
-						size="small"
-						onClick={ goPrev }
-						disabled={ loading || current === 0 }
-						aria-label={ __(
-							'Previous slide',
-							'pressprimer-assignment'
-						) }
-					/>
-					<Button
-						icon={ <RightOutlined /> }
-						size="small"
-						onClick={ goNext }
-						disabled={ loading || current >= total - 1 }
-						aria-label={ __(
-							'Next slide',
-							'pressprimer-assignment'
-						) }
-					/>
-					{ /* Zoom applies to the slide canvas only. In Text view
-					    the controls stay in place but disabled, so the
-					    toolbar never reflows when switching views. */ }
-					<Button
-						icon={ <ZoomOutOutlined /> }
-						size="small"
-						onClick={ () =>
-							setZoom( ( prev ) =>
-								Math.max( prev - ZOOM_STEP, MIN_ZOOM )
-							)
-						}
-						disabled={
-							loading || viewMode === 'text' || zoom <= MIN_ZOOM
-						}
-						aria-label={ __(
-							'Zoom out',
-							'pressprimer-assignment'
-						) }
-					/>
-					<Button
-						size="small"
-						onClick={ () => setZoom( 1 ) }
-						disabled={ loading || viewMode === 'text' }
-					>
-						{ Math.round( zoom * 100 ) }%
-					</Button>
-					<Button
-						icon={ <ZoomInOutlined /> }
-						size="small"
-						onClick={ () =>
-							setZoom( ( prev ) =>
-								Math.min( prev + ZOOM_STEP, MAX_ZOOM )
-							)
-						}
-						disabled={
-							loading || viewMode === 'text' || zoom >= MAX_ZOOM
-						}
-						aria-label={ __( 'Zoom in', 'pressprimer-assignment' ) }
-					/>
-					<Button
-						icon={ <DownloadOutlined /> }
-						size="small"
-						onClick={ () =>
-							window.open(
-								appendNonce(
-									appendQueryParam( url, 'download=1' )
-								)
-							)
-						}
-						title={ __(
-							'Download the original file',
-							'pressprimer-assignment'
-						) }
-					/>
-				</Space>
-			</div>
+				<Button
+					icon={ <LeftOutlined /> }
+					title={ __( 'Previous slide', 'pressprimer-assignment' ) }
+					onClick={ goPrev }
+					disabled={ loading || current === 0 }
+				/>
+				<Button
+					icon={ <RightOutlined /> }
+					title={ __( 'Next slide', 'pressprimer-assignment' ) }
+					onClick={ goNext }
+					disabled={ loading || current >= total - 1 }
+				/>
+				{ /* Zoom applies to the slide canvas only. In Text view
+				    the controls stay in place but disabled, so the
+				    toolbar never reflows when switching views. */ }
+				<Button
+					icon={ <ZoomOutOutlined /> }
+					title={ __( 'Zoom out', 'pressprimer-assignment' ) }
+					onClick={ () =>
+						setZoom( Math.max( zoom - ZOOM_STEP, MIN_ZOOM ) )
+					}
+					disabled={ loading || isText || zoom <= MIN_ZOOM }
+				/>
+				<Button
+					onClick={ () => setZoom( 1 ) }
+					disabled={ loading || isText }
+				>
+					{ Math.round( zoom * 100 ) }%
+				</Button>
+				<Button
+					icon={ <ZoomInOutlined /> }
+					title={ __( 'Zoom in', 'pressprimer-assignment' ) }
+					onClick={ () =>
+						setZoom( Math.min( zoom + ZOOM_STEP, MAX_ZOOM ) )
+					}
+					disabled={ loading || isText || zoom >= MAX_ZOOM }
+				/>
+				<Button
+					icon={ <DownloadOutlined /> }
+					title={ __(
+						'Download the original file',
+						'pressprimer-assignment'
+					) }
+					href={ downloadUrl }
+				/>
+			</Toolbar>
 
 			{ /* Slide stage — the canvas stays in layout during loading so
 			    the library never measures a hidden (collapsed) element;
 			    the spinner overlays it instead. */ }
 			<div
 				ref={ stageRef }
-				style={ {
-					position: 'relative',
-					background: '#e8e8e8',
-					padding: 16,
-					overflow: 'auto',
-					maxHeight: 'calc(100vh - 280px)',
-					minHeight: 200,
-					textAlign: 'center',
-				} }
+				className="ppa-viewer-stage ppa-viewer-stage-slides"
 			>
 				{ loading && (
-					<div
-						style={ {
-							position: 'absolute',
-							inset: 0,
-							display: 'flex',
-							justifyContent: 'center',
-							alignItems: 'center',
-							minHeight: 200,
-							zIndex: 1,
-						} }
-					>
-						<Spin
-							tip={ __(
-								'Loading presentation…',
-								'pressprimer-assignment'
-							) }
-						/>
-					</div>
+					<Loading
+						label={ __(
+							'Loading presentation…',
+							'pressprimer-assignment'
+						) }
+					/>
 				) }
 				<canvas
 					ref={ canvasRef }
 					style={ {
-						display:
-							viewMode === 'slides' ? 'inline-block' : 'none',
+						display: isText ? 'none' : 'inline-block',
 						visibility: ready ? 'visible' : 'hidden',
-						boxShadow: '0 1px 4px rgba(0,0,0,0.15)',
-						background: '#fff',
 					} }
 				/>
 
 				{ /* Text view — exact wording from the file itself, with
 				    real list bullets and speaker notes. */ }
-				{ viewMode === 'text' && ! loading && (
-					<div
-						style={ {
-							background: '#fff',
-							textAlign: 'left',
-							maxWidth: 700,
-							margin: '0 auto',
-							padding: '20px 24px',
-							boxShadow: '0 1px 4px rgba(0,0,0,0.15)',
-							minHeight: 200,
-						} }
-					>
-						{ textSlides[ current ] &&
-						textSlides[ current ].lines.length > 0 ? (
-							<ul
-								style={ {
-									margin: 0,
-									paddingLeft: 20,
-									lineHeight: 1.6,
-								} }
-							>
-								{ textSlides[ current ].lines.map(
-									( line, index ) => (
-										<li key={ index }>{ line }</li>
-									)
-								) }
+				{ isText && ! loading && (
+					<div className="ppa-viewer-slide-text">
+						{ slide?.lines.length > 0 ? (
+							<ul>
+								{ slide.lines.map( ( line, index ) => (
+									<li key={ index }>{ line }</li>
+								) ) }
 							</ul>
 						) : (
-							<Text type="secondary">
+							<p>
 								{ __(
 									'This slide has no text content.',
 									'pressprimer-assignment'
 								) }
-							</Text>
+							</p>
 						) }
 
-						{ textSlides[ current ] &&
-							textSlides[ current ].notes.length > 0 && (
-								<div
-									style={ {
-										marginTop: 16,
-										paddingTop: 12,
-										borderTop: '1px solid #f0f0f0',
-									} }
-								>
-									<Text strong>
-										{ __(
-											'Speaker notes',
-											'pressprimer-assignment'
-										) }
-									</Text>
-									<ul
-										style={ {
-											margin: '8px 0 0',
-											paddingLeft: 20,
-											lineHeight: 1.6,
-											color: '#50575e',
-										} }
-									>
-										{ textSlides[ current ].notes.map(
-											( line, index ) => (
-												<li key={ index }>{ line }</li>
-											)
-										) }
-									</ul>
-								</div>
-							) }
+						{ slide?.notes.length > 0 && (
+							<div className="ppa-viewer-slide-notes">
+								<strong>
+									{ __(
+										'Speaker notes',
+										'pressprimer-assignment'
+									) }
+								</strong>
+								<ul>
+									{ slide.notes.map( ( line, index ) => (
+										<li key={ index }>{ line }</li>
+									) ) }
+								</ul>
+							</div>
+						) }
 					</div>
 				) }
 			</div>
 
 			{ /* Fidelity caveat — always visible, with the escape hatches. */ }
-			<div
-				style={ {
-					padding: '6px 12px',
-					borderTop: '1px solid #f0f0f0',
-					background: '#fafafa',
-					fontSize: 12,
-					color: '#8c8c8c',
-				} }
-			>
+			<div className="ppa-viewer-footnote">
 				{ __(
 					'Slide rendering is approximate — fonts, layout, and effects may differ from PowerPoint. Switch to Text view for exact wording, or',
 					'pressprimer-assignment'
 				) }{ ' ' }
-				<a
-					href={ appendNonce(
-						appendQueryParam( url, 'download=1' )
-					) }
-				>
+				<a href={ downloadUrl }>
 					{ __(
 						'download the original file',
 						'pressprimer-assignment'

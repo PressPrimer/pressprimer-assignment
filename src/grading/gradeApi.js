@@ -5,7 +5,8 @@
  * @since 3.0.0
  */
 
-import { sanitizeHtml, textToHtml } from '../shared/utils/feedbackHtml';
+import { textToHtml } from '../shared/utils/feedbackHtml';
+import { sanitizeHtml } from '../viewers/sanitizeHtml';
 
 /**
  * Build the grade API.

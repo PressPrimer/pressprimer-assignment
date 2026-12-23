@@ -14,6 +14,7 @@ import { createRoot } from '@wordpress/element';
 import { message } from 'antd';
 import { createGradingAdminNav, readQueueContext } from '../grading/adminNav';
 import { getGradingRegistry } from '../grading/slots';
+import { publishViewers } from '../viewers/api';
 import GradingScreen from './components/GradingScreen';
 
 // Configure Ant Design message component.
@@ -23,8 +24,10 @@ message.config( {
 	maxCount: 3,
 } );
 
-// Create registerSlot() now, for add-on scripts that load after this one.
+// Create registerSlot() and registerViewer() now, for add-on scripts that load
+// after this one.
 getGradingRegistry();
+publishViewers();
 
 // Wait for DOM to be ready.
 document.addEventListener( 'DOMContentLoaded', () => {

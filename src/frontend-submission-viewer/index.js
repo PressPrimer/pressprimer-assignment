@@ -1,18 +1,15 @@
 /**
- * Frontend submission viewer entry point
+ * Submission viewer on the assignment page
  *
- * Mounts a read-only DocumentPanel inside the student-facing
- * "Your Submission" card so graded/returned submissions display the
- * same inline preview the grader saw — including any annotations the
- * grader added (via the School addon's PPADocumentViewerOverrides
- * registry, when active).
+ * Shows a learner the document they submitted inside the "Your Submission"
+ * card, with what add-ons show in it, such as School's annotations. The
+ * viewers come from the ppa-viewers script.
  *
  * @since 2.1.0
  */
 
-import { render } from '@wordpress/element';
-import { GradingProvider } from '../grading/GradingContext';
-import FrontendSubmissionViewer from './FrontendSubmissionViewer';
+import { createRoot } from '@wordpress/element';
+import { createFileAccess } from '../viewers/fileAccess';
 
 document.addEventListener( 'DOMContentLoaded', () => {
 	const root = document.getElementById(
@@ -22,21 +19,19 @@ document.addEventListener( 'DOMContentLoaded', () => {
 		return;
 	}
 
+	const { DocumentPanel } = window.PPA.viewers;
 	const data = window.pressprimerAssignmentFrontendSubmission || {};
-	render(
-		<GradingProvider
-			value={ {
-				surface: 'learner',
-				restNonce: data.restNonce || '',
-				buildUrl: data.buildUrl || '',
-			} }
-		>
-			<FrontendSubmissionViewer
-				files={ data.files || [] }
-				textContent={ data.textContent || null }
-				wordCount={ data.wordCount || null }
-			/>
-		</GradingProvider>,
-		root
+
+	createRoot( root ).render(
+		<DocumentPanel
+			{ ...createFileAccess( data.restNonce || '' ) }
+			files={ data.files }
+			textContent={ data.textContent }
+			wordCount={ data.wordCount }
+			context="learner"
+			surface="page"
+			submissionId={ Number( data.submissionId ) }
+			data={ data }
+		/>
 	);
 } );

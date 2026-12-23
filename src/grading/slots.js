@@ -176,6 +176,16 @@ export const useSlotHost = ( grade, onMarkChanged ) => {
 		return {
 			services,
 
+			/** The same services, for add-ons' document viewers. */
+			viewerServices: {
+				get: services.get,
+				provide( name, api ) {
+					const owner = {};
+					services.set( name, api, owner );
+					return () => services.remove( name, owner );
+				},
+			},
+
 			/**
 			 * Get the functions a slot's component receives.
 			 *

@@ -123,11 +123,11 @@ class PressPrimer_Assignment_Frontend {
 	/**
 	 * Enqueue the React submission viewer for a returned/graded submission
 	 *
-	 * Loads the frontend-submission-viewer bundle and localises file +
-	 * text-content data so the bundle can mount a read-only DocumentPanel
+	 * Loads the document viewers and localises file + text-content data, so
+	 * frontend-submission-viewer.js can mount a read-only DocumentPanel
 	 * inside the submission-status template. Mirrors the inline preview
 	 * the grader sees on the admin side, including any annotations the
-	 * School addon overlays via PPADocumentViewerOverrides.
+	 * School addon overlays.
 	 *
 	 * Fires the `pressprimer_assignment_frontend_submission_viewer_enqueued`
 	 * action with the submission and assignment so addons (notably the
@@ -150,34 +150,15 @@ class PressPrimer_Assignment_Frontend {
 
 		$asset = require $asset_file;
 
-		// Ant Design CSS reset is needed for the DocumentPanel UI.
-		$antd_css = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'assets/css/vendor/antd-reset.css';
-		if ( file_exists( $antd_css ) ) {
-			wp_enqueue_style(
-				'antd',
-				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/css/vendor/antd-reset.css',
-				array(),
-				'5.12.0'
-			);
-		}
+		PressPrimer_Assignment_Portable_Bundles::enqueue_viewers_now();
 
 		wp_enqueue_script(
 			'ppa-frontend-submission-viewer',
 			PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/frontend-submission-viewer.js',
-			$asset['dependencies'],
+			array_merge( $asset['dependencies'], [ 'ppa-viewers' ] ),
 			$asset['version'],
 			true
 		);
-
-		$style_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/style-frontend-submission-viewer.css';
-		if ( file_exists( $style_file ) ) {
-			wp_enqueue_style(
-				'ppa-frontend-submission-viewer',
-				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/style-frontend-submission-viewer.css',
-				array(),
-				$asset['version']
-			);
-		}
 
 		$files     = $submission->get_files();
 		$file_data = array();

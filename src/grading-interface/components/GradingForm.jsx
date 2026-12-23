@@ -48,9 +48,9 @@ import { createGradeApi } from '../../grading/gradeApi';
 import { getGradePreview, getRawScore } from '../../grading/gradePreview';
 import { getLegacyPanels } from '../../grading/legacyAddons';
 import { useHasSlot, useSlotHost } from '../../grading/slots';
+import SubmissionDocuments from '../../grading/SubmissionDocuments';
 import { isField, useShortcuts } from '../../grading/useShortcuts';
 import { PanelBoundary } from '../../shared/components/PanelBoundary';
-import DocumentPanel from '../../shared/components/viewers/DocumentPanel';
 import RichTextEditor from '../../shared/components/RichTextEditor';
 import UpsellPrompt from '../../shared/components/UpsellPrompt';
 import { useDirtyTracker } from '../../shared/utils/dirty';
@@ -841,11 +841,15 @@ const GradingForm = ( {
 						className="ppa-grading-document-card"
 						bodyStyle={ { padding: 0 } }
 					>
-						<DocumentPanel
+						<SubmissionDocuments
+							context="grading"
+							submission={ submission }
 							files={ files }
-							textContent={ submission.text_content }
-							wordCount={ submission.word_count }
-							toolbarNotice={
+							onFilesChange={ setFiles }
+							data={ data }
+							services={ slotHost.viewerServices }
+							readOnly={ isReadOnly }
+							notice={
 								gradingTouchpoints[ 'viewer-toolbar' ] ? (
 									<UpsellPrompt
 										touchpoint={
@@ -857,34 +861,6 @@ const GradingForm = ( {
 									/>
 								) : null
 							}
-							/*
-							 * Allow Re-extract only on pre-grade statuses.
-							 * Once the submission is graded or returned the
-							 * grade was based on the text that existed at
-							 * that moment, and re-running extraction would
-							 * silently change the historical record.
-							 */
-							canReExtract={
-								submission.status === 'submitted' ||
-								submission.status === 'grading'
-							}
-							onFileUpdate={ ( fileId, result ) => {
-								setFiles( ( prev ) =>
-									prev.map( ( f ) =>
-										f.id === fileId
-											? {
-													...f,
-													extraction_method:
-														result.method,
-													extraction_quality:
-														result.quality,
-													extraction_error:
-														result.error,
-											  }
-											: f
-									)
-								);
-							} }
 						/>
 
 						<div className="ppa-grading-document-slots">

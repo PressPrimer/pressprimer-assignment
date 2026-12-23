@@ -56,6 +56,13 @@ module.exports = {
 			'frontend-submission-viewer',
 			'index.js'
 		),
+		viewers: path.resolve( process.cwd(), 'src', 'viewers', 'index.js' ),
+		'viewers-loader': path.resolve(
+			process.cwd(),
+			'src',
+			'viewers',
+			'loader.js'
+		),
 		shell: path.resolve( process.cwd(), 'src', 'shell', 'index.tsx' ),
 		'blocks/assignment/index': path.resolve(
 			process.cwd(),
@@ -84,6 +91,21 @@ module.exports = {
 				return '[name].js';
 			}
 			return '[name].js';
+		},
+		// The viewers' libraries (src/viewers/libraries.js). The version keeps
+		// browsers from using a file from before an update.
+		chunkFilename: '[name].js?ver=[chunkhash:8]',
+		// libraries.js sets it.
+		publicPath: '',
+	},
+	optimization: {
+		...defaultConfig.optimization,
+		splitChunks: {
+			cacheGroups: {
+				...defaultConfig.optimization.splitChunks.cacheGroups,
+				// Keeps each library in the one file that's named after it.
+				defaultVendors: false,
+			},
 		},
 	},
 	plugins: [

@@ -10,35 +10,15 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
-import { Spin, Button, Space } from 'antd';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import {
 	ZoomInOutlined,
 	ZoomOutOutlined,
 	FullscreenOutlined,
 } from '@ant-design/icons';
-import * as pdfjsLib from 'pdfjs-dist';
-import { useGradingContext } from '../../../grading/GradingContext';
-import { appendNonce } from '../../utils/nonce';
-
-/**
- * Tell PDF.js where its worker is.
- *
- * The document panel calls this, not the viewer, because add-ons' own PDF
- * viewers use this copy of PDF.js too.
- *
- * @param {string} buildUrl Address of the plugin's build folder.
- */
-export const setPdfWorker = ( buildUrl ) => {
-	pdfjsLib.GlobalWorkerOptions.workerSrc = buildUrl + 'pdf.worker.min.js';
-};
-
-// Expose pdfjsLib on window so addons (Assignment School's annotation
-// feature) can render PDFs without bundling a duplicate copy. The
-// document panel sets the worker before any viewer shows.
-if ( typeof window !== 'undefined' ) {
-	window.pdfjsLib = pdfjsLib;
-}
+import { getLibrary } from './libraries';
+import LoadError from './LoadError';
+import { Button, Loading, Toolbar } from './ui';
 
 /**
  * Default scale and zoom limits.
@@ -51,12 +31,12 @@ const ZOOM_STEP = 0.2;
 /**
  * PdfViewer component
  *
- * @param {Object} props     Component props.
- * @param {string} props.url Download URL for the PDF file.
+ * @param {Object}   props           Viewer props.
+ * @param {Function} props.fetchFile Fetches the file.
+ * @param {Function} props.fileUrl   Gets an address for a link to the file.
  * @return {JSX.Element} Rendered component.
  */
-const PdfViewer = ( { url } ) => {
-	const { restNonce } = useGradingContext();
+const PdfViewer = ( { fetchFile, fileUrl } ) => {
 	const [ loading, setLoading ] = useState( true );
 	const [ error, setError ] = useState( null );
 	const [ numPages, setNumPages ] = useState( 0 );
@@ -64,15 +44,19 @@ const PdfViewer = ( { url } ) => {
 	const containerRef = useRef( null );
 	const pdfDocRef = useRef( null );
 	const renderTasksRef = useRef( [] );
+	const runRef = useRef( 0 );
 
 	/**
-	 * Render all pages of the PDF at the current scale.
+	 * Render all pages of the PDF at the current scale. A new run takes over
+	 * from one that hasn't finished.
 	 */
 	const renderPages = useCallback( async ( pdfDoc, currentScale ) => {
 		const container = containerRef.current;
 		if ( ! container || ! pdfDoc ) {
 			return;
 		}
+
+		const run = ++runRef.current;
 
 		// Cancel any existing render tasks.
 		renderTasksRef.current.forEach( ( task ) => {
@@ -90,6 +74,11 @@ const PdfViewer = ( { url } ) => {
 		for ( let pageNum = 1; pageNum <= totalPages; pageNum++ ) {
 			try {
 				const page = await pdfDoc.getPage( pageNum );
+
+				if ( run !== runRef.current ) {
+					return;
+				}
+
 				const viewport = page.getViewport( {
 					scale: currentScale,
 				} );
@@ -99,9 +88,6 @@ const PdfViewer = ( { url } ) => {
 				const context = canvas.getContext( '2d' );
 				canvas.height = viewport.height;
 				canvas.width = viewport.width;
-				canvas.style.display = 'block';
-				canvas.style.margin = '0 auto 16px auto';
-				canvas.style.boxShadow = '0 1px 4px rgba(0,0,0,0.15)';
 
 				container.appendChild( canvas );
 
@@ -117,6 +103,10 @@ const PdfViewer = ( { url } ) => {
 				// display. Cancelled render tasks during navigation are
 				// expected and intentionally swallowed.
 			}
+
+			if ( run !== runRef.current ) {
+				return;
+			}
 		}
 	}, [] );
 
@@ -127,26 +117,11 @@ const PdfViewer = ( { url } ) => {
 		let cancelled = false;
 
 		const loadPdf = async () => {
-			setLoading( true );
-			setError( null );
-
 			try {
-				// Fetch the PDF as an ArrayBuffer via REST API.
-				// Include the WP REST nonce for authentication.
-				const response = await window.fetch( url, {
-					credentials: 'same-origin',
-					headers: {
-						'X-WP-Nonce': restNonce,
-					},
-				} );
-
-				if ( ! response.ok ) {
-					throw new Error(
-						`HTTP ${ response.status }: ${ response.statusText }`
-					);
-				}
-
-				const arrayBuffer = await response.arrayBuffer();
+				const [ pdfjsLib, arrayBuffer ] = await Promise.all( [
+					getLibrary( 'pdfjs' ),
+					fetchFile().then( ( response ) => response.arrayBuffer() ),
+				] );
 
 				if ( cancelled ) {
 					return;
@@ -191,18 +166,11 @@ const PdfViewer = ( { url } ) => {
 				if ( initialScale !== scale ) {
 					setScale( initialScale );
 				}
+				// Then the effect below renders the pages.
 				setLoading( false );
-
-				await renderPages( pdfDoc, initialScale );
 			} catch ( loadError ) {
 				if ( ! cancelled ) {
-					setError(
-						loadError.message ||
-							__(
-								'Failed to load PDF.',
-								'pressprimer-assignment'
-							)
-					);
+					setError( loadError );
 					setLoading( false );
 				}
 			}
@@ -212,6 +180,8 @@ const PdfViewer = ( { url } ) => {
 
 		return () => {
 			cancelled = true;
+			// eslint-disable-next-line react-hooks/exhaustive-deps -- A counter, not an element.
+			runRef.current++;
 			// Cancel pending render tasks.
 			renderTasksRef.current.forEach( ( task ) => {
 				if ( task && typeof task.cancel === 'function' ) {
@@ -224,10 +194,12 @@ const PdfViewer = ( { url } ) => {
 				pdfDocRef.current = null;
 			}
 		};
-	}, [ url, restNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
+		// Once: the document panel makes a new viewer for another file.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [] );
 
 	/**
-	 * Re-render when scale changes.
+	 * Render when the PDF is there, and again when the scale changes.
 	 */
 	useEffect( () => {
 		if ( pdfDocRef.current && ! loading ) {
@@ -249,103 +221,62 @@ const PdfViewer = ( { url } ) => {
 
 	if ( error ) {
 		return (
-			<div style={ { padding: 40, textAlign: 'center', color: '#999' } }>
-				<p>{ error }</p>
-				<Button
-					type="link"
-					onClick={ () =>
-						window.open( appendNonce( url, restNonce ) )
-					}
-				>
-					{ __(
-						'Try opening in a new tab',
-						'pressprimer-assignment'
-					) }
-				</Button>
-			</div>
+			<LoadError
+				title={ __(
+					'Could not preview document',
+					'pressprimer-assignment'
+				) }
+				error={ error }
+				fileUrl={ fileUrl }
+			/>
 		);
 	}
 
 	return (
 		<div className="ppa-pdf-viewer">
-			{ /* Toolbar */ }
-			<div
-				style={ {
-					display: 'flex',
-					justifyContent: 'space-between',
-					alignItems: 'center',
-					padding: '6px 12px',
-					borderBottom: '1px solid #f0f0f0',
-					background: '#fafafa',
-					fontSize: 13,
-				} }
-			>
-				<span style={ { color: '#666' } }>
-					{ numPages > 0 &&
-						sprintf(
-							/* translators: %d: number of pages */
-							__( '%d pages', 'pressprimer-assignment' ),
-							numPages
-						) }
-				</span>
-				<Space size="small">
-					<Button
-						icon={ <ZoomOutOutlined /> }
-						size="small"
-						onClick={ handleZoomOut }
-						disabled={ scale <= MIN_SCALE }
-					/>
-					<Button size="small" onClick={ handleResetZoom }>
-						{ Math.round( scale * 100 ) }%
-					</Button>
-					<Button
-						icon={ <ZoomInOutlined /> }
-						size="small"
-						onClick={ handleZoomIn }
-						disabled={ scale >= MAX_SCALE }
-					/>
-					<Button
-						icon={ <FullscreenOutlined /> }
-						size="small"
-						onClick={ () =>
-							window.open( appendNonce( url, restNonce ) )
-						}
-						title={ __(
-							'Open in new tab',
+			<Toolbar
+				info={
+					numPages > 0 &&
+					sprintf(
+						/* translators: %d: number of pages */
+						_n(
+							'%d page',
+							'%d pages',
+							numPages,
 							'pressprimer-assignment'
-						) }
-					/>
-				</Space>
-			</div>
-
-			{ /* Pages container */ }
-			<div
-				style={ {
-					overflow: 'auto',
-					maxHeight: 'calc(100vh - 280px)',
-					padding: 16,
-					background: '#e8e8e8',
-					position: 'relative',
-				} }
+						),
+						numPages
+					)
+				}
 			>
+				<Button
+					icon={ <ZoomOutOutlined /> }
+					title={ __( 'Zoom out', 'pressprimer-assignment' ) }
+					onClick={ handleZoomOut }
+					disabled={ scale <= MIN_SCALE }
+				/>
+				<Button onClick={ handleResetZoom }>
+					{ Math.round( scale * 100 ) }%
+				</Button>
+				<Button
+					icon={ <ZoomInOutlined /> }
+					title={ __( 'Zoom in', 'pressprimer-assignment' ) }
+					onClick={ handleZoomIn }
+					disabled={ scale >= MAX_SCALE }
+				/>
+				<Button
+					icon={ <FullscreenOutlined /> }
+					title={ __( 'Open in new tab', 'pressprimer-assignment' ) }
+					onClick={ () => window.open( fileUrl() ) }
+				/>
+			</Toolbar>
+			<div className="ppa-viewer-stage">
 				{ loading && (
-					<div
-						style={ {
-							display: 'flex',
-							justifyContent: 'center',
-							alignItems: 'center',
-							minHeight: 300,
-						} }
-					>
-						<Spin
-							tip={ __(
-								'Loading PDF…',
-								'pressprimer-assignment'
-							) }
-						/>
-					</div>
+					<Loading
+						label={ __( 'Loading PDF…', 'pressprimer-assignment' ) }
+					/>
 				) }
-				<div ref={ containerRef } />
+				<div className="ppa-viewer-pages" ref={ containerRef } />
 			</div>
 		</div>
 	);

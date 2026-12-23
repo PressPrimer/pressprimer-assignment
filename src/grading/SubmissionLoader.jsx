@@ -106,7 +106,6 @@ const SubmissionLoader = ( {
 			nav,
 			site: data?.site,
 			restNonce: data?.nonce || '',
-			buildUrl: data?.buildUrl || '',
 			getPopupContainer,
 			theme,
 		} ),

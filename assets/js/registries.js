@@ -1,5 +1,5 @@
 /**
- * Lets add-ons register editor and grading panels before those screens have loaded
+ * Lets add-ons register panels and document viewers before those have loaded
  *
  * Add-on scripts depend on this handle (ppa-registries). What they register
  * waits here until the screen's own script takes over.
@@ -21,4 +21,13 @@
 			};
 		}
 	} );
+
+	const viewers = ( window.PPA.viewers = window.PPA.viewers || {} );
+
+	if ( ! viewers.registerViewer ) {
+		viewers.queuedViewers = [];
+		viewers.registerViewer = function ( key, def ) {
+			viewers.queuedViewers.push( [ key, def ] );
+		};
+	}
 } )();
