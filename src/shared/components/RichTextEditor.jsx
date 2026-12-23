@@ -36,12 +36,21 @@ const MAX_WAIT = 5000;
 
 const RichTextEditor = forwardRef(
 	(
-		{ value, onChange, placeholder, rows = 8, disabled = false, id },
+		{
+			value,
+			onChange,
+			onKeyDown,
+			placeholder,
+			rows = 8,
+			disabled = false,
+			id,
+		},
 		ref
 	) => {
 		const editorRef = useRef( null );
 		const editorInstanceRef = useRef( null );
 		const onChangeRef = useRef( onChange );
+		const onKeyDownRef = useRef( onKeyDown );
 		// TinyMCE tidies the HTML it's given and reports key presses that
 		// change nothing, so compare with its own copy before reporting.
 		const lastContentRef = useRef( '' );
@@ -50,11 +59,12 @@ const RichTextEditor = forwardRef(
 		);
 		const [ isInitialized, setIsInitialized ] = useState( false );
 
-		// Always keep the latest onChange callback in a ref so the
-		// TinyMCE event listener (registered once) uses the current one.
+		// Always keep the latest callbacks in refs so the TinyMCE event
+		// listeners (registered once) use the current ones.
 		useEffect( () => {
 			onChangeRef.current = onChange;
-		}, [ onChange ] );
+			onKeyDownRef.current = onKeyDown;
+		}, [ onChange, onKeyDown ] );
 
 		// Initialize the editor once after mount.
 		useEffect( () => {
@@ -109,6 +119,12 @@ const RichTextEditor = forwardRef(
 									editor.setContent( value );
 								}
 								lastContentRef.current = editor.getContent();
+
+								// The writing area is a page of its own: keys
+								// pressed there never reach this one.
+								editor.on( 'keydown', ( event ) =>
+									onKeyDownRef.current?.( event )
+								);
 
 								editor.on(
 									'input change keyup undo redo',

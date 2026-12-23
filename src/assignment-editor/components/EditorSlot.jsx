@@ -8,7 +8,7 @@
 import { useMemo } from '@wordpress/element';
 import { useEditorContext } from '../EditorContext';
 import { useSlotRelease } from '../slots';
-import { PanelBoundary } from './AddonPanel';
+import { PanelBoundary } from '../../shared/components/PanelBoundary';
 
 /**
  * Editor slot

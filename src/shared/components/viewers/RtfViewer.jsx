@@ -13,6 +13,7 @@ import { __ } from '@wordpress/i18n';
 import { Spin, Button, Alert } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import { RTFJS } from 'rtf.js';
+import { useGradingContext } from '../../../grading/GradingContext';
 import { appendNonce } from '../../utils/nonce';
 
 // Disable verbose rtf.js debug logging.
@@ -44,6 +45,7 @@ const elementsToHtml = ( elements ) => {
  * @return {JSX.Element} Rendered component.
  */
 const RtfViewer = ( { url } ) => {
+	const { restNonce } = useGradingContext();
 	const [ loading, setLoading ] = useState( true );
 	const [ error, setError ] = useState( null );
 	const [ html, setHtml ] = useState( '' );
@@ -59,11 +61,7 @@ const RtfViewer = ( { url } ) => {
 				const response = await window.fetch( url, {
 					credentials: 'same-origin',
 					headers: {
-						'X-WP-Nonce':
-							window.pressprimerAssignmentGradingData?.nonce ||
-							window.pressprimerAssignmentSubmissionDetailData
-								?.nonce ||
-							'',
+						'X-WP-Nonce': restNonce,
 					},
 				} );
 
@@ -109,7 +107,7 @@ const RtfViewer = ( { url } ) => {
 		return () => {
 			cancelled = true;
 		};
-	}, [ url ] );
+	}, [ url, restNonce ] );
 
 	if ( loading ) {
 		return (
@@ -144,7 +142,7 @@ const RtfViewer = ( { url } ) => {
 				<Button
 					type="primary"
 					icon={ <DownloadOutlined /> }
-					href={ appendNonce( url ) }
+					href={ appendNonce( url, restNonce ) }
 				>
 					{ __( 'Download File', 'pressprimer-assignment' ) }
 				</Button>

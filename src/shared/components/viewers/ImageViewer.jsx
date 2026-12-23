@@ -17,6 +17,7 @@ import {
 	ZoomOutOutlined,
 	FullscreenOutlined,
 } from '@ant-design/icons';
+import { useGradingContext } from '../../../grading/GradingContext';
 import { appendNonce } from '../../utils/nonce';
 
 /**
@@ -36,6 +37,7 @@ const ZOOM_STEP = 0.25;
  * @return {JSX.Element} Rendered component.
  */
 const ImageViewer = ( { url, alt = '' } ) => {
+	const { restNonce } = useGradingContext();
 	const [ loading, setLoading ] = useState( true );
 	const [ error, setError ] = useState( null );
 	const [ objectUrl, setObjectUrl ] = useState( null );
@@ -60,11 +62,7 @@ const ImageViewer = ( { url, alt = '' } ) => {
 				const response = await window.fetch( url, {
 					credentials: 'same-origin',
 					headers: {
-						'X-WP-Nonce':
-							window.pressprimerAssignmentGradingData?.nonce ||
-							window.pressprimerAssignmentSubmissionDetailData
-								?.nonce ||
-							'',
+						'X-WP-Nonce': restNonce,
 					},
 				} );
 
@@ -104,7 +102,7 @@ const ImageViewer = ( { url, alt = '' } ) => {
 				URL.revokeObjectURL( blobUrl );
 			}
 		};
-	}, [ url ] );
+	}, [ url, restNonce ] );
 
 	const handleImageLoad = () => {
 		if ( imgRef.current ) {
@@ -178,7 +176,9 @@ const ImageViewer = ( { url, alt = '' } ) => {
 					<Button
 						icon={ <FullscreenOutlined /> }
 						size="small"
-						onClick={ () => window.open( appendNonce( url ) ) }
+						onClick={ () =>
+							window.open( appendNonce( url, restNonce ) )
+						}
 						title={ __(
 							'Open in new tab',
 							'pressprimer-assignment'

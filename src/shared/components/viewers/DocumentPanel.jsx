@@ -23,7 +23,7 @@ import {
 	ReloadOutlined,
 } from '@ant-design/icons';
 import apiFetch from '@wordpress/api-fetch';
-import PdfViewer from './PdfViewer';
+import PdfViewer, { setPdfWorker } from './PdfViewer';
 import DocxViewer from './DocxViewer';
 import PptxViewer from './PptxViewer';
 import RtfViewer from './RtfViewer';
@@ -31,6 +31,12 @@ import OdtViewer from './OdtViewer';
 import ImageViewer from './ImageViewer';
 import TextViewer from './TextViewer';
 import TextContentViewer from './TextContentViewer';
+import { useGradingContext } from '../../../grading/GradingContext';
+import {
+	getLegacyTextViewer,
+	getLegacyViewer,
+} from '../../../grading/legacyAddons';
+import { PanelBoundary } from '../PanelBoundary';
 import { appendNonce, appendQueryParam } from '../../utils/nonce';
 
 /**
@@ -101,6 +107,11 @@ const DocumentPanel = ( {
 	canReExtract = false,
 	toolbarNotice = null,
 } ) => {
+	const { surface, restNonce, buildUrl } = useGradingContext();
+
+	// While rendering, so it's there before any viewer's effects.
+	useState( () => setPdfWorker( buildUrl ) );
+
 	const [ reExtracting, setReExtracting ] = useState( null );
 
 	// Build tab items: text content tab first (if present), then file tabs.
@@ -138,28 +149,13 @@ const DocumentPanel = ( {
 	const [ activeKey, setActiveKey ] = useState( defaultKey );
 
 	/**
-	 * Get the appropriate viewer for a file.
-	 *
-	 * Addons may register a per-extension override on
-	 * `window.PPADocumentViewerOverrides` to replace the default viewer.
-	 * Each entry is a React component that receives the same `file` prop.
-	 * Used by Assignment School's annotation layer to swap PDF and image
-	 * viewers for annotation-capable equivalents on the grading screen.
+	 * Get the plugin's own viewer for a file.
 	 *
 	 * @param {Object} file File object.
-	 * @return {JSX.Element} Viewer component.
+	 * @return {JSX.Element} Viewer.
 	 */
-	const getViewer = ( file ) => {
+	const getOwnViewer = ( file ) => {
 		const ext = file.file_extension?.toLowerCase() || '';
-
-		const overrides =
-			( typeof window !== 'undefined' &&
-				window.PPADocumentViewerOverrides ) ||
-			null;
-		const Override = overrides && ( overrides[ ext ] || overrides[ '*' ] );
-		if ( Override ) {
-			return <Override file={ file } />;
-		}
 
 		if ( ext === 'pdf' ) {
 			return <PdfViewer url={ file.download_url } />;
@@ -212,7 +208,8 @@ const DocumentPanel = ( {
 					type="primary"
 					icon={ <DownloadOutlined /> }
 					href={ appendNonce(
-						appendQueryParam( file.download_url, 'download=1' )
+						appendQueryParam( file.download_url, 'download=1' ),
+						restNonce
 					) }
 					target="_blank"
 					rel="noopener noreferrer"
@@ -222,6 +219,36 @@ const DocumentPanel = ( {
 			</div>
 		);
 	};
+
+	/**
+	 * Get the viewer for a file: an add-on's, or the plugin's own.
+	 *
+	 * Assignment School swaps in viewers that show annotations. If one
+	 * crashes, the plugin's own viewer takes over.
+	 *
+	 * @param {Object} file File object.
+	 * @return {JSX.Element} Viewer.
+	 */
+	const getViewer = ( file ) => {
+		const Override = getLegacyViewer(
+			surface,
+			file.file_extension?.toLowerCase() || ''
+		);
+		const ownViewer = getOwnViewer( file );
+
+		return Override ? (
+			<PanelBoundary resetKey={ file.id } fallback={ ownViewer }>
+				<Override file={ file } />
+			</PanelBoundary>
+		) : (
+			ownViewer
+		);
+	};
+
+	const TextOverride = getLegacyTextViewer( surface );
+	const ownTextViewer = (
+		<TextContentViewer content={ textContent } wordCount={ wordCount } />
+	);
 
 	// Get current file object for the download button.
 	const currentFile =
@@ -411,7 +438,8 @@ const DocumentPanel = ( {
 								appendQueryParam(
 									currentFile.download_url,
 									'download=1'
-								)
+								),
+								restNonce
 							) }
 							target="_blank"
 							rel="noopener noreferrer"
@@ -445,31 +473,16 @@ const DocumentPanel = ( {
 				} }
 			>
 				{ activeKey === 'text-content' &&
-					( () => {
-						// Addons may register a replacement for the
-						// in-platform text editor view via
-						// window.PPATextContentOverride. Used by
-						// Assignment School's TextAnnotator to render
-						// the same HTML with Recogito on top.
-						const TextOverride =
-							typeof window !== 'undefined'
-								? window.PPATextContentOverride
-								: null;
-						if ( TextOverride ) {
-							return (
-								<TextOverride
-									content={ textContent }
-									wordCount={ wordCount }
-								/>
-							);
-						}
-						return (
-							<TextContentViewer
+					( TextOverride ? (
+						<PanelBoundary fallback={ ownTextViewer }>
+							<TextOverride
 								content={ textContent }
 								wordCount={ wordCount }
 							/>
-						);
-					} )() }
+						</PanelBoundary>
+					) : (
+						ownTextViewer
+					) ) }
 				{ activeKey !== 'text-content' &&
 					currentFile &&
 					getViewer( currentFile ) }

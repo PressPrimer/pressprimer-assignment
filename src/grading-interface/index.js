@@ -10,9 +10,10 @@
  * @since 1.0.0
  */
 
-import { render } from '@wordpress/element';
+import { createRoot } from '@wordpress/element';
 import { message } from 'antd';
-import GradingForm from './components/GradingForm';
+import { createGradingAdminNav, readQueueContext } from '../grading/adminNav';
+import GradingScreen from './components/GradingScreen';
 
 // Configure Ant Design message component.
 message.config( {
@@ -30,7 +31,21 @@ document.addEventListener( 'DOMContentLoaded', () => {
 		const submissionId = parseInt( gradingData.submissionId, 10 );
 
 		if ( submissionId > 0 ) {
-			render( <GradingForm submissionId={ submissionId } />, root );
+			const queueContext = readQueueContext( window.location.search );
+
+			createRoot( root ).render(
+				<GradingScreen
+					key={ submissionId }
+					submissionId={ submissionId }
+					surface="admin"
+					nav={ createGradingAdminNav(
+						gradingData.adminUrl,
+						queueContext
+					) }
+					queueContext={ queueContext }
+					data={ gradingData.submission ? gradingData : undefined }
+				/>
+			);
 		}
 	}
 } );

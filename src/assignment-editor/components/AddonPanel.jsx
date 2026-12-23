@@ -9,39 +9,10 @@
  * @since 3.0.0
  */
 
-import { Component } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
-import { Alert } from 'antd';
+import { PanelBoundary } from '../../shared/components/PanelBoundary';
 import { useEditorContext } from '../EditorContext';
 
 const CONTROLS = 'button, [role="switch"], .ant-select-item-option';
-
-export class PanelBoundary extends Component {
-	state = { failed: false };
-
-	static getDerivedStateFromError() {
-		return { failed: true };
-	}
-
-	componentDidCatch() {
-		this.props.onCrash?.();
-	}
-
-	render() {
-		return this.state.failed ? (
-			<Alert
-				type="warning"
-				showIcon
-				message={ __(
-					'An add-on panel couldn’t be shown.',
-					'pressprimer-assignment'
-				) }
-			/>
-		) : (
-			this.props.children
-		);
-	}
-}
 
 /**
  * Add-on panel

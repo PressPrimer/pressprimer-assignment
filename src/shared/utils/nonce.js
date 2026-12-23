@@ -10,29 +10,18 @@
  */
 
 /**
- * Get the REST API nonce from available global data.
- *
- * @return {string} The nonce string, or empty string if unavailable.
- */
-export const getNonce = () =>
-	window.pressprimerAssignmentGradingData?.nonce ||
-	window.pressprimerAssignmentSubmissionDetailData?.nonce ||
-	'';
-
-/**
  * Append the WP REST nonce to a URL as a query parameter.
  *
- * @param {string} url The REST API URL.
+ * The learner's file addresses already carry a nonce of their own.
+ *
+ * @param {string} url   The REST API URL.
+ * @param {string} nonce The nonce.
  * @return {string} URL with _wpnonce parameter.
  */
-export const appendNonce = ( url ) => {
-	const nonce = getNonce();
-	if ( ! nonce || ! url ) {
-		return url;
-	}
-	const separator = url.includes( '?' ) ? '&' : '?';
-	return url + separator + '_wpnonce=' + encodeURIComponent( nonce );
-};
+export const appendNonce = ( url, nonce ) =>
+	! nonce || ! url || /[?&]pressprimer_assignment_nonce=/.test( url )
+		? url
+		: appendQueryParam( url, '_wpnonce=' + encodeURIComponent( nonce ) );
 
 /**
  * Append a query parameter to a URL using the right separator.

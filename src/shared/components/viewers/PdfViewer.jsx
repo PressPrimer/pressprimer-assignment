@@ -18,22 +18,24 @@ import {
 	FullscreenOutlined,
 } from '@ant-design/icons';
 import * as pdfjsLib from 'pdfjs-dist';
+import { useGradingContext } from '../../../grading/GradingContext';
 import { appendNonce } from '../../utils/nonce';
 
-// Configure PDF.js worker.
-// The worker file is copied to the build directory by webpack CopyPlugin.
-// buildUrl is passed from PHP via wp_localize_script — different
-// surfaces use different globals (admin grading, submission detail,
-// frontend submission viewer), so we check all known locations.
-pdfjsLib.GlobalWorkerOptions.workerSrc =
-	( window.pressprimerAssignmentGradingData?.buildUrl ||
-		window.pressprimerAssignmentSubmissionDetailData?.buildUrl ||
-		window.pressprimerAssignmentFrontendSubmission?.buildUrl ||
-		'' ) + 'pdf.worker.min.js'; // eslint-disable-line no-undef
+/**
+ * Tell PDF.js where its worker is.
+ *
+ * The document panel calls this, not the viewer, because add-ons' own PDF
+ * viewers use this copy of PDF.js too.
+ *
+ * @param {string} buildUrl Address of the plugin's build folder.
+ */
+export const setPdfWorker = ( buildUrl ) => {
+	pdfjsLib.GlobalWorkerOptions.workerSrc = buildUrl + 'pdf.worker.min.js';
+};
 
 // Expose pdfjsLib on window so addons (Assignment School's annotation
-// feature) can render PDFs without bundling a duplicate copy. The worker
-// is already configured above; addons reuse the same configuration.
+// feature) can render PDFs without bundling a duplicate copy. The
+// document panel sets the worker before any viewer shows.
 if ( typeof window !== 'undefined' ) {
 	window.pdfjsLib = pdfjsLib;
 }
@@ -54,6 +56,7 @@ const ZOOM_STEP = 0.2;
  * @return {JSX.Element} Rendered component.
  */
 const PdfViewer = ( { url } ) => {
+	const { restNonce } = useGradingContext();
 	const [ loading, setLoading ] = useState( true );
 	const [ error, setError ] = useState( null );
 	const [ numPages, setNumPages ] = useState( 0 );
@@ -133,13 +136,7 @@ const PdfViewer = ( { url } ) => {
 				const response = await window.fetch( url, {
 					credentials: 'same-origin',
 					headers: {
-						'X-WP-Nonce':
-							window.pressprimerAssignmentGradingData?.nonce ||
-							window.pressprimerAssignmentSubmissionDetailData
-								?.nonce ||
-							window.pressprimerAssignmentFrontendSubmission
-								?.restNonce ||
-							'',
+						'X-WP-Nonce': restNonce,
 					},
 				} );
 
@@ -227,7 +224,7 @@ const PdfViewer = ( { url } ) => {
 				pdfDocRef.current = null;
 			}
 		};
-	}, [ url ] ); // eslint-disable-line react-hooks/exhaustive-deps
+	}, [ url, restNonce ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	/**
 	 * Re-render when scale changes.
@@ -256,7 +253,9 @@ const PdfViewer = ( { url } ) => {
 				<p>{ error }</p>
 				<Button
 					type="link"
-					onClick={ () => window.open( appendNonce( url ) ) }
+					onClick={ () =>
+						window.open( appendNonce( url, restNonce ) )
+					}
 				>
 					{ __(
 						'Try opening in a new tab',
@@ -308,7 +307,9 @@ const PdfViewer = ( { url } ) => {
 					<Button
 						icon={ <FullscreenOutlined /> }
 						size="small"
-						onClick={ () => window.open( appendNonce( url ) ) }
+						onClick={ () =>
+							window.open( appendNonce( url, restNonce ) )
+						}
 						title={ __(
 							'Open in new tab',
 							'pressprimer-assignment'

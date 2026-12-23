@@ -11,8 +11,9 @@
  * @since 1.0.0
  */
 
-import { render } from '@wordpress/element';
+import { createRoot } from '@wordpress/element';
 import { message } from 'antd';
+import { createGradingAdminNav } from '../grading/adminNav';
 import SubmissionDetail from './components/SubmissionDetail';
 
 // Configure Ant Design message component.
@@ -32,7 +33,15 @@ document.addEventListener( 'DOMContentLoaded', () => {
 		const submissionId = parseInt( detailData.submissionId, 10 );
 
 		if ( submissionId > 0 ) {
-			render( <SubmissionDetail submissionId={ submissionId } />, root );
+			createRoot( root ).render(
+				<SubmissionDetail
+					key={ submissionId }
+					submissionId={ submissionId }
+					surface="admin"
+					nav={ createGradingAdminNav( detailData.adminUrl ) }
+					data={ detailData.submission ? detailData : undefined }
+				/>
+			);
 		}
 	}
 } );

@@ -11,6 +11,7 @@
  */
 
 import { render } from '@wordpress/element';
+import { GradingProvider } from '../grading/GradingContext';
 import FrontendSubmissionViewer from './FrontendSubmissionViewer';
 
 document.addEventListener( 'DOMContentLoaded', () => {
@@ -23,11 +24,19 @@ document.addEventListener( 'DOMContentLoaded', () => {
 
 	const data = window.pressprimerAssignmentFrontendSubmission || {};
 	render(
-		<FrontendSubmissionViewer
-			files={ data.files || [] }
-			textContent={ data.textContent || null }
-			wordCount={ data.wordCount || null }
-		/>,
+		<GradingProvider
+			value={ {
+				surface: 'learner',
+				restNonce: data.restNonce || '',
+				buildUrl: data.buildUrl || '',
+			} }
+		>
+			<FrontendSubmissionViewer
+				files={ data.files || [] }
+				textContent={ data.textContent || null }
+				wordCount={ data.wordCount || null }
+			/>
+		</GradingProvider>,
 		root
 	);
 } );

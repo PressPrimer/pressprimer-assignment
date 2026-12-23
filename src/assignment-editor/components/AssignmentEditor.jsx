@@ -28,7 +28,7 @@ import {
 } from '@ant-design/icons';
 
 import { EditorProvider } from '../EditorContext';
-import { useDirtyTracker } from '../dirty';
+import { useDirtyTracker } from '../../shared/utils/dirty';
 import { emitDuplicated, emitSaved } from '../events';
 import { getInitialValues } from '../initialValues';
 import { buildPayload, getChanges } from '../payload';

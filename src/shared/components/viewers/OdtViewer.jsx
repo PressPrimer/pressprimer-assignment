@@ -14,6 +14,7 @@ import { __ } from '@wordpress/i18n';
 import { Spin, Button, Alert } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import JSZip from 'jszip';
+import { useGradingContext } from '../../../grading/GradingContext';
 import { appendNonce } from '../../utils/nonce';
 
 // ODF XML namespace URIs.
@@ -301,6 +302,7 @@ const parseOdfToHtml = ( xmlString ) => {
  * @return {JSX.Element} Rendered component.
  */
 const OdtViewer = ( { url } ) => {
+	const { restNonce } = useGradingContext();
 	const [ loading, setLoading ] = useState( true );
 	const [ error, setError ] = useState( null );
 	const [ html, setHtml ] = useState( '' );
@@ -316,11 +318,7 @@ const OdtViewer = ( { url } ) => {
 				const response = await window.fetch( url, {
 					credentials: 'same-origin',
 					headers: {
-						'X-WP-Nonce':
-							window.pressprimerAssignmentGradingData?.nonce ||
-							window.pressprimerAssignmentSubmissionDetailData
-								?.nonce ||
-							'',
+						'X-WP-Nonce': restNonce,
 					},
 				} );
 
@@ -378,7 +376,7 @@ const OdtViewer = ( { url } ) => {
 		return () => {
 			cancelled = true;
 		};
-	}, [ url ] );
+	}, [ url, restNonce ] );
 
 	if ( loading ) {
 		return (
@@ -413,7 +411,7 @@ const OdtViewer = ( { url } ) => {
 				<Button
 					type="primary"
 					icon={ <DownloadOutlined /> }
-					href={ appendNonce( url ) }
+					href={ appendNonce( url, restNonce ) }
 				>
 					{ __( 'Download File', 'pressprimer-assignment' ) }
 				</Button>

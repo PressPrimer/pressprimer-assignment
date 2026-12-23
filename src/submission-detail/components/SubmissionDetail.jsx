@@ -9,22 +9,19 @@
  * @since 1.0.0
  */
 
-import { useState, useEffect, useCallback } from '@wordpress/element';
+import { useState, useCallback } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import apiFetch from '@wordpress/api-fetch';
 import {
 	Card,
 	Descriptions,
 	Tag,
 	Button,
 	Space,
-	Spin,
 	Alert,
 	Divider,
 	Typography,
 	Tooltip,
 	Modal,
-	message,
 } from 'antd';
 import {
 	LeftOutlined,
@@ -35,6 +32,9 @@ import {
 	DeleteOutlined,
 	ExclamationCircleOutlined,
 } from '@ant-design/icons';
+import { followLink } from '../../grading/followLink';
+import { useGradingContext } from '../../grading/GradingContext';
+import SubmissionLoader from '../../grading/SubmissionLoader';
 import DocumentPanel from '../../shared/components/viewers/DocumentPanel';
 
 const { Title, Text, Paragraph } = Typography;
@@ -63,67 +63,18 @@ const STATUS_CONFIG = {
 };
 
 /**
- * Navigate to a submission detail URL.
- *
- * @param {number} id Submission ID.
- */
-const navigateToSubmission = ( id ) => {
-	const url = new URL( window.location.href );
-	url.searchParams.set( 'submission', String( id ) );
-	window.location.href = url.toString();
-};
-
-/**
- * Navigate back to the submissions list.
- */
-const navigateToList = () => {
-	const adminUrl =
-		window.pressprimerAssignmentSubmissionDetailData?.adminUrl || '';
-	window.location.href =
-		adminUrl + 'admin.php?page=pressprimer-assignment-submissions';
-};
-
-/**
- * SubmissionDetail component
+ * The loaded submission
  *
  * @param {Object} props              Component props.
- * @param {number} props.submissionId Submission ID to display.
- * @return {JSX.Element} Rendered component.
+ * @param {number} props.submissionId Submission ID.
+ * @param {Object} props.data         The screen's data.
  */
-const SubmissionDetail = ( { submissionId } ) => {
-	const [ submission, setSubmission ] = useState( null );
-	const [ assignment, setAssignment ] = useState( null );
-	const [ files, setFiles ] = useState( [] );
-	const [ siblings, setSiblings ] = useState( { prev: null, next: null } );
-	const [ loading, setLoading ] = useState( true );
-
-	/**
-	 * Load submission data from REST API.
-	 */
-	const loadSubmission = useCallback( async () => {
-		setLoading( true );
-		try {
-			const data = await apiFetch( {
-				path: `/ppa/v1/submissions/${ submissionId }`,
-			} );
-
-			setSubmission( data.submission );
-			setAssignment( data.assignment );
-			setFiles( data.files );
-			setSiblings( data.siblings );
-		} catch ( loadError ) {
-			message.error(
-				loadError.message ||
-					__( 'Failed to load submission.', 'pressprimer-assignment' )
-			);
-		} finally {
-			setLoading( false );
-		}
-	}, [ submissionId ] );
-
-	useEffect( () => {
-		loadSubmission();
-	}, [ loadSubmission ] );
+const Detail = ( { submissionId, data } ) => {
+	const { nav } = useGradingContext();
+	const { submission, assignment, siblings, adminUrl, deleteNonce } = data;
+	const [ files, setFiles ] = useState( data.files );
+	const editAssignmentUrl =
+		assignment && nav.editAssignmentUrl?.( assignment.id );
 
 	/**
 	 * Handle delete submission.
@@ -140,11 +91,6 @@ const SubmissionDetail = ( { submissionId } ) => {
 			okType: 'danger',
 			cancelText: __( 'Cancel', 'pressprimer-assignment' ),
 			onOk() {
-				const detailData =
-					window.pressprimerAssignmentSubmissionDetailData || {};
-				const adminUrl = detailData.adminUrl || '';
-				const deleteNonce = detailData.deleteNonce || '';
-
 				window.location.href =
 					adminUrl +
 					'admin.php?page=pressprimer-assignment-submissions&action=delete&submission=' +
@@ -153,44 +99,15 @@ const SubmissionDetail = ( { submissionId } ) => {
 					deleteNonce;
 			},
 		} );
-	}, [ submissionId ] );
-
-	if ( loading ) {
-		return (
-			<div
-				style={ {
-					display: 'flex',
-					justifyContent: 'center',
-					alignItems: 'center',
-					minHeight: 400,
-				} }
-			>
-				<Spin size="large" />
-			</div>
-		);
-	}
-
-	if ( ! submission ) {
-		return (
-			<Alert
-				message={ __(
-					'Submission not found.',
-					'pressprimer-assignment'
-				) }
-				type="error"
-				showIcon
-			/>
-		);
-	}
+	}, [ submissionId, adminUrl, deleteNonce ] );
 
 	const statusConfig = STATUS_CONFIG[ submission.status ] || {
 		label: submission.status,
 		color: 'default',
 	};
 	const canDelete =
-		submission.status === 'draft' ||
-		submission.status === 'submitted' ||
-		submission.status === 'grading';
+		deleteNonce &&
+		[ 'draft', 'submitted', 'grading' ].includes( submission.status );
 	const score = submission.score;
 	const feedback = submission.feedback || '';
 	// Prefer the max_points snapshot from grade time so historical
@@ -214,13 +131,6 @@ const SubmissionDetail = ( { submissionId } ) => {
 			? Math.round( ( score / effectiveMaxPoints ) * 100 )
 			: null;
 
-	const detailData = window.pressprimerAssignmentSubmissionDetailData || {};
-	const adminUrl = detailData.adminUrl || '';
-	const gradingUrl =
-		adminUrl +
-		'admin.php?page=pressprimer-assignment-grading&action=grade&submission=' +
-		submissionId;
-
 	return (
 		<div className="ppa-submission-detail">
 			{ /* Header */ }
@@ -232,7 +142,7 @@ const SubmissionDetail = ( { submissionId } ) => {
 					marginBottom: 16,
 				} }
 			>
-				<Button onClick={ navigateToList }>
+				<Button onClick={ () => nav.back() }>
 					{ __(
 						'\u2190 Back to Submissions',
 						'pressprimer-assignment'
@@ -257,7 +167,7 @@ const SubmissionDetail = ( { submissionId } ) => {
 				<Space>
 					<Button
 						disabled={ ! siblings.prev }
-						onClick={ () => navigateToSubmission( siblings.prev ) }
+						onClick={ () => nav.detail( siblings.prev ) }
 						icon={ <LeftOutlined /> }
 						size="small"
 					>
@@ -265,7 +175,7 @@ const SubmissionDetail = ( { submissionId } ) => {
 					</Button>
 					<Button
 						disabled={ ! siblings.next }
-						onClick={ () => navigateToSubmission( siblings.next ) }
+						onClick={ () => nav.detail( siblings.next ) }
 						size="small"
 					>
 						{ __( 'Next', 'pressprimer-assignment' ) }{ ' ' }
@@ -291,18 +201,17 @@ const SubmissionDetail = ( { submissionId } ) => {
 					<Descriptions.Item
 						label={ __( 'Assignment', 'pressprimer-assignment' ) }
 					>
-						{ assignment ? (
+						{ editAssignmentUrl ? (
 							<a
-								href={
-									adminUrl +
-									'admin.php?page=pressprimer-assignment-assignments&action=edit&assignment=' +
-									assignment.id
-								}
+								href={ editAssignmentUrl }
+								onClick={ followLink( () =>
+									nav.editAssignment( assignment.id )
+								) }
 							>
 								{ assignment.title }
 							</a>
 						) : (
-							'\u2014'
+							assignment?.title || '\u2014'
 						) }
 					</Descriptions.Item>
 					<Descriptions.Item
@@ -563,7 +472,10 @@ const SubmissionDetail = ( { submissionId } ) => {
 						<Button
 							type="primary"
 							icon={ <EditOutlined /> }
-							href={ gradingUrl }
+							href={ nav.gradeUrl( submissionId ) }
+							onClick={ followLink( () =>
+								nav.grade( submissionId )
+							) }
 						>
 							{ __(
 								'Open in Grading Interface',
@@ -589,5 +501,42 @@ const SubmissionDetail = ( { submissionId } ) => {
 		</div>
 	);
 };
+
+/**
+ * Submission detail screen
+ *
+ * @param {Object}   props                     Component props.
+ * @param {number}   props.submissionId        Submission to show. To show another, mount again.
+ * @param {string}   [props.surface]           'admin' or 'dashboard'.
+ * @param {Object}   props.nav                 Where the screen goes: grade, detail, editAssignment, back and gradeUrl.
+ * @param {Object}   [props.data]              The screen's data. Fetched when it's missing.
+ * @param {Function} [props.getPopupContainer] Returns the element popups belong in.
+ * @param {Object}   [props.theme]             Ant Design's theme.
+ * @param {Function} [props.onError]           Called with { status, code } when the submission can't be loaded.
+ */
+const SubmissionDetail = ( {
+	submissionId,
+	surface = 'admin',
+	nav,
+	data,
+	getPopupContainer,
+	theme,
+	onError,
+} ) => (
+	<SubmissionLoader
+		submissionId={ submissionId }
+		view="detail"
+		surface={ surface }
+		nav={ nav }
+		data={ data }
+		getPopupContainer={ getPopupContainer }
+		theme={ theme }
+		onError={ onError }
+	>
+		{ ( loaded ) => (
+			<Detail submissionId={ submissionId } data={ loaded } />
+		) }
+	</SubmissionLoader>
+);
 
 export default SubmissionDetail;

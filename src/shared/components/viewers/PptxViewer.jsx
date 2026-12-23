@@ -40,6 +40,7 @@ import {
 } from '@ant-design/icons';
 import { PPTXViewer } from 'pptxviewjs';
 import JSZip from 'jszip';
+import { useGradingContext } from '../../../grading/GradingContext';
 import { appendNonce, appendQueryParam } from '../../utils/nonce';
 
 const { Text } = Typography;
@@ -158,6 +159,7 @@ const getSlideRatio = ( viewer ) => {
  * @return {JSX.Element} Rendered component.
  */
 const PptxViewer = ( { url } ) => {
+	const { restNonce } = useGradingContext();
 	const [ loading, setLoading ] = useState( true );
 	const [ error, setError ] = useState( null );
 	const [ ready, setReady ] = useState( false );
@@ -247,13 +249,7 @@ const PptxViewer = ( { url } ) => {
 				const response = await window.fetch( url, {
 					credentials: 'same-origin',
 					headers: {
-						'X-WP-Nonce':
-							window.pressprimerAssignmentGradingData?.nonce ||
-							window.pressprimerAssignmentSubmissionDetailData
-								?.nonce ||
-							window.pressprimerAssignmentFrontendSubmission
-								?.restNonce ||
-							'',
+						'X-WP-Nonce': restNonce,
 					},
 				} );
 
@@ -318,7 +314,7 @@ const PptxViewer = ( { url } ) => {
 			}
 			setReady( false );
 		};
-	}, [ url ] );
+	}, [ url, restNonce ] );
 
 	// (Re)render whenever the viewer becomes ready, the geometry inputs
 	// change (zoom, container width), or the user returns from Text view.

@@ -560,11 +560,14 @@ class PressPrimer_Assignment_Grading_List_Table extends WP_List_Table {
 			'<a href="%s">%s</a>',
 			esc_url(
 				add_query_arg(
-					[
-						'page'       => 'pressprimer-assignment-grading',
-						'action'     => 'grade',
-						'submission' => $item->id,
-					],
+					array_merge(
+						[
+							'page'       => 'pressprimer-assignment-grading',
+							'action'     => 'grade',
+							'submission' => $item->id,
+						],
+						$this->get_queue_query_args()
+					),
 					admin_url( 'admin.php' )
 				)
 			),
@@ -572,6 +575,29 @@ class PressPrimer_Assignment_Grading_List_Table extends WP_List_Table {
 		);
 
 		return sprintf( '<strong>%s</strong>%s', $name, $this->row_actions( $actions ) );
+	}
+
+	/**
+	 * Get the queue's current filters, as the grading screen's address carries them
+	 *
+	 * The screen uses them to come back to the same list.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array Query arguments. Empty without filters.
+	 */
+	private function get_queue_query_args() {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only filter parameters.
+		$assignment_id = isset( $_GET['assignment'] ) ? absint( wp_unslash( $_GET['assignment'] ) ) : 0;
+		$status        = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		return array_filter(
+			[
+				'queue_assignment' => $assignment_id,
+				'queue_status'     => in_array( $status, [ 'submitted', 'grading', 'graded' ], true ) ? $status : '',
+			]
+		);
 	}
 
 	/**

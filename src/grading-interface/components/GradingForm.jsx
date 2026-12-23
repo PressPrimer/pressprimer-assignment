@@ -10,7 +10,13 @@
  * @since 1.0.0
  */
 
-import { useState, useEffect, useCallback, useRef } from '@wordpress/element';
+import {
+	useState,
+	useEffect,
+	useCallback,
+	useMemo,
+	useRef,
+} from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import {
@@ -19,8 +25,8 @@ import {
 	Card,
 	InputNumber,
 	Button,
+	Modal,
 	Space,
-	Spin,
 	message,
 	Tag,
 	Tooltip,
@@ -36,37 +42,18 @@ import {
 	CloseCircleOutlined,
 	SendOutlined,
 } from '@ant-design/icons';
+import { useGradingContext } from '../../grading/GradingContext';
+import { getGradePreview, getRawScore } from '../../grading/gradePreview';
+import { getLegacyPanels } from '../../grading/legacyAddons';
+import { isField, useShortcuts } from '../../grading/useShortcuts';
+import { PanelBoundary } from '../../shared/components/PanelBoundary';
 import DocumentPanel from '../../shared/components/viewers/DocumentPanel';
 import RichTextEditor from '../../shared/components/RichTextEditor';
 import UpsellPrompt from '../../shared/components/UpsellPrompt';
+import { useDirtyTracker } from '../../shared/utils/dirty';
+import { getErrorMessage } from '../../shared/utils/errorMessage';
 
 const { Title, Text, Paragraph } = Typography;
-
-// RubricPanel is registered globally by the Educator addon's rubric-builder bundle.
-const RubricPanel = window.PPAERubricPanel || null;
-
-// Educator addon localizes rubric data on the grading page.
-const educatorGrading = window.pressprimerAssignmentEducatorGrading || null;
-
-// AIGradingPanel is registered globally by the School addon's ai-grading bundle.
-const AIGradingPanel = window.PPASAIGradingPanel || null;
-
-// ProofreadingPanel is registered globally by the School addon's ai-grading bundle.
-const ProofreadingPanel = window.PPASProofreadingPanel || null;
-
-// PlagiarismPanel is registered globally by the Enterprise addon's
-// plagiarism-grading bundle (ENT-004). Same cross-bundle pattern as
-// PPAERubricPanel / PPASAIGradingPanel — keeps the free plugin free of
-// direct addon imports.
-const PlagiarismPanel = window.PPAEntPlagiarismPanel || null;
-
-// School addon localizes provider configuration on the grading page.
-const schoolGrading = window.pressprimerAssignmentSchoolGrading || null;
-
-// Premium touchpoints for this surface, resolved server-side by the
-// touchpoint registry (empty for non-admins or when the addons are active).
-const gradingTouchpoints =
-	window.pressprimerAssignmentGradingData?.touchpoints || {};
 
 /**
  * Format lateness minutes as a human-readable duration.
@@ -121,45 +108,56 @@ const formatLateness = ( totalMinutes ) => {
 };
 
 /**
- * Navigate to a grading URL for a given submission ID.
- *
- * @param {number} id Submission ID.
- */
-const navigateToSubmission = ( id ) => {
-	const url = new URL( window.location.href );
-	url.searchParams.set( 'submission', String( id ) );
-	window.location.href = url.toString();
-};
-
-/**
- * Navigate back to the grading queue list.
- */
-const navigateToList = () => {
-	const adminUrl = window.pressprimerAssignmentGradingData?.adminUrl || '';
-	window.location.href =
-		adminUrl + 'admin.php?page=pressprimer-assignment-grading';
-};
-
-/**
  * GradingForm component
  *
- * @param {Object} props              Component props.
- * @param {number} props.submissionId Submission ID to load and grade.
+ * @param {Object}   props                 Component props.
+ * @param {number}   props.submissionId    Submission ID.
+ * @param {Object}   props.data            The screen's data.
+ * @param {Object}   [props.queueContext]  The queue's filters, for going back and to the next submission.
+ * @param {Function} [props.onSaved]       Called with { submissionId, status, response } after a save.
+ * @param {Function} [props.onDirtyChange] Called with true or false when unsaved changes appear or go.
  * @return {JSX.Element} Rendered component.
  */
-const GradingForm = ( { submissionId } ) => {
-	const [ submission, setSubmission ] = useState( null );
-	const [ assignment, setAssignment ] = useState( null );
-	const [ files, setFiles ] = useState( [] );
-	const [ loading, setLoading ] = useState( true );
+const GradingForm = ( {
+	submissionId,
+	data,
+	queueContext,
+	onSaved,
+	onDirtyChange,
+} ) => {
+	const { surface, nav } = useGradingContext();
+	const { assignment, siblings, late_status: lateStatus } = data;
+
+	// Premium touchpoints, resolved by the server (empty for non-admins or
+	// when the add-ons are active).
+	const gradingTouchpoints = data.touchpoints || {};
+
+	// Panels of 2.x add-ons, in wp-admin.
+	const {
+		RubricPanel,
+		educator: educatorGrading,
+		AIGradingPanel,
+		ProofreadingPanel,
+		school: schoolGrading,
+		PlagiarismPanel,
+	} = useMemo( () => getLegacyPanels( surface ), [ surface ] );
+
+	const [ submission, setSubmission ] = useState( data.submission );
+	const [ files, setFiles ] = useState( data.files );
 	const [ saving, setSaving ] = useState( false );
 	const [ hasChanges, setHasChanges ] = useState( false );
+	const [ modal, modalHolder ] = Modal.useModal();
+	const rootRef = useRef( null );
 
-	// Form state.
-	const [ score, setScore ] = useState( null );
+	// Form state. grade() applies the late penalty on every save, so the
+	// field takes the score before it.
+	const [ score, setScore ] = useState( () =>
+		getRawScore( data.submission )
+	);
 	const [ scoreWarning, setScoreWarning ] = useState( '' );
-	const [ feedback, setFeedback ] = useState( '' );
-	const [ currentStatus, setCurrentStatus ] = useState( '' );
+	const [ feedback, setFeedback ] = useState(
+		data.submission.feedback || ''
+	);
 
 	// Rubric grading state (Educator addon).
 	const [ rubricScores, setRubricScores ] = useState( [] );
@@ -167,14 +165,21 @@ const GradingForm = ( { submissionId } ) => {
 	// Key counter to force RubricPanel remount when AI scores are applied.
 	const [ rubricKey, setRubricKey ] = useState( 0 );
 
-	// Navigation state.
-	const [ siblings, setSiblings ] = useState( { prev: null, next: null } );
-	const [ lateStatus, setLateStatus ] = useState( null );
+	const isReadOnly = submission.status === 'returned';
 
-	// Ref for auto-save timer.
-	const autoSaveTimerRef = useRef( null );
+	const dirty = useDirtyTracker( ( isDirty ) => {
+		setHasChanges( isDirty );
+		onDirtyChange?.( isDirty );
+	} );
 
-	// Ref to track if a save is in progress (for keyboard shortcut debouncing).
+	// Counts changes, so a save knows if there were more while it ran.
+	const revisionRef = useRef( 0 );
+	const markChanged = useCallback( () => {
+		revisionRef.current++;
+		dirty.markDirty();
+	}, [ dirty ] );
+
+	// Saving and returning never overlap, whatever starts them.
 	const savingRef = useRef( false );
 
 	// Active grading time tracking.
@@ -183,60 +188,6 @@ const GradingForm = ( { submissionId } ) => {
 		accumulated: 0, // Seconds accumulated since last save.
 		isActive: true, // Whether the tab is visible/active.
 	} );
-
-	/**
-	 * Load submission data from REST API.
-	 */
-	const loadSubmission = useCallback( async () => {
-		setLoading( true );
-		try {
-			const data = await apiFetch( {
-				path: `/ppa/v1/submissions/${ submissionId }`,
-			} );
-
-			setSubmission( data.submission );
-			setAssignment( data.assignment );
-			setFiles( data.files );
-			// The score field takes the raw score: grade() applies the late
-			// penalty on every save. The stored score is the final, so a
-			// penalized grade loads its stored raw score instead — loading
-			// the final would deduct the penalty a second time on re-save.
-			const latePenalty = data.submission.late_penalty;
-			setScore(
-				latePenalty &&
-					latePenalty.raw_score !== null &&
-					latePenalty.raw_score !== undefined
-					? parseFloat( latePenalty.raw_score )
-					: data.submission.score
-			);
-			setFeedback( data.submission.feedback || '' );
-			setCurrentStatus( data.submission.status );
-			setSiblings( data.siblings );
-			setLateStatus( data.late_status || null );
-			setHasChanges( false );
-
-			// Auto-set status to 'grading' if currently 'submitted'.
-			if ( data.submission.status === 'submitted' ) {
-				await apiFetch( {
-					path: `/ppa/v1/submissions/${ submissionId }`,
-					method: 'PUT',
-					data: { status: 'grading' },
-				} );
-				setCurrentStatus( 'grading' );
-			}
-		} catch ( loadError ) {
-			message.error(
-				loadError.message ||
-					__( 'Failed to load submission.', 'pressprimer-assignment' )
-			);
-		} finally {
-			setLoading( false );
-		}
-	}, [ submissionId ] );
-
-	useEffect( () => {
-		loadSubmission();
-	}, [ loadSubmission ] );
 
 	/**
 	 * Get elapsed active grading seconds since last reset and reset counter.
@@ -293,13 +244,13 @@ const GradingForm = ( { submissionId } ) => {
 	}, [ submissionId ] );
 
 	/**
-	 * Save grade via REST API.
+	 * Save the grade, or save it and return it to the student.
 	 *
-	 * @param {boolean} showMessage Whether to show a success message.
-	 * @return {boolean} Whether the save succeeded.
+	 * @param {string|undefined} status 'graded', 'returned', or undefined to save the feedback alone.
+	 * @return {boolean} Whether it was saved.
 	 */
-	const saveGrade = useCallback(
-		async ( showMessage = true ) => {
+	const submit = useCallback(
+		async ( status ) => {
 			if ( savingRef.current ) {
 				return false;
 			}
@@ -307,7 +258,6 @@ const GradingForm = ( { submissionId } ) => {
 			// Prevent saving with an out-of-range score.
 			if (
 				score !== null &&
-				assignment &&
 				( score < 0 || score > assignment.max_points )
 			) {
 				message.warning(
@@ -326,6 +276,7 @@ const GradingForm = ( { submissionId } ) => {
 			savingRef.current = true;
 			setSaving( true );
 
+			const revision = revisionRef.current;
 			const gradingTimeDelta = getAndResetGradingTime();
 
 			try {
@@ -338,29 +289,65 @@ const GradingForm = ( { submissionId } ) => {
 					} );
 				}
 
-				await apiFetch( {
+				const response = await apiFetch( {
 					path: `/ppa/v1/submissions/${ submissionId }`,
 					method: 'PUT',
 					data: {
 						score,
 						feedback,
-						status: score !== null ? 'graded' : undefined,
+						status,
 						grading_time_seconds: gradingTimeDelta || undefined,
 					},
 				} );
 
-				setHasChanges( false );
-				if ( score !== null ) {
-					setCurrentStatus( 'graded' );
+				if ( status ) {
+					// The response has the score after any late penalty.
+					setSubmission( ( previous ) => ( {
+						...previous,
+						status,
+						score: response.score,
+						passed: response.passed,
+						max_points_at_grading: assignment.max_points,
+						late_penalty: lateStatus
+							? {
+									...lateStatus,
+									raw_score: score,
+									deduction:
+										Math.round(
+											( score - response.score ) * 100
+										) / 100,
+									final_score: response.score,
+							  }
+							: null,
+					} ) );
 				}
-				if ( showMessage ) {
-					message.success( __( 'Saved.', 'pressprimer-assignment' ) );
+
+				// Returned work can't be changed, so nothing is left to save.
+				if (
+					status === 'returned' ||
+					revision === revisionRef.current
+				) {
+					dirty.markClean();
 				}
+
+				onSaved?.( {
+					submissionId,
+					status: status || submission.status,
+					response,
+				} );
+
 				return true;
 			} catch ( saveError ) {
 				message.error(
-					saveError.message ||
-						__( 'Failed to save.', 'pressprimer-assignment' )
+					getErrorMessage(
+						saveError,
+						status === 'returned'
+							? __(
+									'Failed to return submission.',
+									'pressprimer-assignment'
+							  )
+							: __( 'Failed to save.', 'pressprimer-assignment' )
+					)
 				);
 				return false;
 			} finally {
@@ -370,32 +357,41 @@ const GradingForm = ( { submissionId } ) => {
 		},
 		[
 			submissionId,
+			submission.status,
 			score,
 			feedback,
 			assignment,
+			lateStatus,
+			educatorGrading,
 			getAndResetGradingTime,
 			rubricScores,
+			dirty,
+			onSaved,
 		]
 	);
 
 	/**
-	 * Save grade and navigate to next submission.
+	 * Save the grade.
+	 *
+	 * @param {boolean} showMessage Whether to show a success message.
+	 * @return {boolean} Whether the save succeeded.
 	 */
-	const saveAndNext = useCallback( async () => {
-		const saved = await saveGrade( false );
-		if ( saved && siblings.next ) {
-			navigateToSubmission( siblings.next );
-		} else if ( saved ) {
-			message.info(
-				__( 'No more submissions.', 'pressprimer-assignment' )
-			);
-		}
-	}, [ saveGrade, siblings.next ] );
+	const saveGrade = useCallback(
+		async ( showMessage = true ) => {
+			const saved = await submit( score !== null ? 'graded' : undefined );
+
+			if ( saved && showMessage ) {
+				message.success( __( 'Saved.', 'pressprimer-assignment' ) );
+			}
+			return saved;
+		},
+		[ submit, score ]
+	);
 
 	/**
-	 * Save grade and return submission to student.
+	 * Save the grade and return the submission to the student.
 	 */
-	const returnToStudent = useCallback( async () => {
+	const returnToStudent = async () => {
 		if ( score === null ) {
 			message.warning(
 				__(
@@ -406,184 +402,161 @@ const GradingForm = ( { submissionId } ) => {
 			return;
 		}
 
-		const gradingTimeDelta = getAndResetGradingTime();
-
-		setSaving( true );
-		try {
-			// Save rubric scores first if Educator addon provides them.
-			if ( rubricScores.length > 0 && educatorGrading?.rubric ) {
-				await apiFetch( {
-					path: `/ppae/v1/submissions/${ submissionId }/rubric-scores`,
-					method: 'PUT',
-					data: { scores: rubricScores },
-				} );
-			}
-
-			await apiFetch( {
-				path: `/ppa/v1/submissions/${ submissionId }`,
-				method: 'PUT',
-				data: {
-					score,
-					feedback,
-					status: 'returned',
-					grading_time_seconds: gradingTimeDelta || undefined,
-				},
-			} );
-
+		if ( await submit( 'returned' ) ) {
 			message.success(
 				__( 'Returned to student.', 'pressprimer-assignment' )
 			);
-			setCurrentStatus( 'returned' );
-			setHasChanges( false );
-		} catch ( returnError ) {
-			message.error(
-				returnError.message ||
-					__(
-						'Failed to return submission.',
-						'pressprimer-assignment'
-					)
-			);
-		} finally {
-			setSaving( false );
 		}
-	}, [
-		submissionId,
-		score,
-		feedback,
-		getAndResetGradingTime,
-		rubricScores,
-	] );
+	};
 
-	// Auto-save every 30 seconds when there are unsaved changes.
-	useEffect( () => {
-		if ( ! hasChanges || currentStatus === 'returned' ) {
+	/**
+	 * Leave the screen, after asking if there are unsaved changes.
+	 *
+	 * @param {Function} go Where to.
+	 */
+	const leave = async ( go ) => {
+		if (
+			dirty.isDirty() &&
+			! ( await modal.confirm( {
+				title: __( 'Leave without saving?', 'pressprimer-assignment' ),
+				content: __(
+					'Your unsaved changes will be lost.',
+					'pressprimer-assignment'
+				),
+				okText: __( 'Leave', 'pressprimer-assignment' ),
+				okButtonProps: { danger: true },
+				cancelText: __( 'Keep grading', 'pressprimer-assignment' ),
+			} ) )
+		) {
 			return;
 		}
 
-		autoSaveTimerRef.current = setTimeout( () => {
-			saveGrade( false );
-		}, 30000 );
+		dirty.markClean();
+		go();
+	};
 
-		return () => {
-			if ( autoSaveTimerRef.current ) {
-				clearTimeout( autoSaveTimerRef.current );
-			}
-		};
-	}, [ hasChanges, currentStatus, saveGrade ] );
+	const goToQueue = () => leave( () => nav.queue( queueContext ) );
+	const goToSubmission = ( id ) =>
+		leave( () => nav.grade( id, { queueContext } ) );
 
-	// Keyboard shortcuts using native event listener (matches Quiz pattern).
+	/**
+	 * Save grade and navigate to next submission.
+	 */
+	const saveAndNext = async () => {
+		const saved = await saveGrade( false );
+		if ( saved && siblings.next ) {
+			goToSubmission( siblings.next );
+		} else if ( saved ) {
+			message.info(
+				__( 'No more submissions.', 'pressprimer-assignment' )
+			);
+		}
+	};
+
+	// Auto-save every 30 seconds when there are unsaved changes.
 	useEffect( () => {
-		const handleKeyDown = ( e ) => {
-			// Don't trigger shortcuts when typing in form fields.
-			const tag = e.target.tagName;
-			const isInput =
-				tag === 'INPUT' ||
-				tag === 'TEXTAREA' ||
-				tag === 'SELECT' ||
-				e.target.isContentEditable;
+		if ( ! hasChanges || isReadOnly ) {
+			return;
+		}
 
-			const isReadOnly = currentStatus === 'returned';
+		const timer = setTimeout( () => saveGrade( false ), 30000 );
 
-			// Ctrl/Cmd + S: Save.
-			if ( ( e.ctrlKey || e.metaKey ) && e.key === 's' ) {
-				e.preventDefault();
-				if ( ! isReadOnly ) {
-					saveGrade();
-				}
-				return;
-			}
+		return () => clearTimeout( timer );
+	}, [ hasChanges, isReadOnly, saveGrade ] );
 
-			// Ctrl/Cmd + Enter: Save and next.
-			if ( ( e.ctrlKey || e.metaKey ) && e.key === 'Enter' ) {
-				e.preventDefault();
-				if ( ! isReadOnly ) {
-					saveAndNext();
-				}
-				return;
-			}
+	// Ask before the page closes. The dashboard has its own guard.
+	useEffect( () => {
+		if ( ! hasChanges || surface !== 'admin' ) {
+			return;
+		}
 
-			// Escape: Back to list.
-			if ( e.key === 'Escape' ) {
-				navigateToList();
-				return;
-			}
-
-			// Don't process remaining shortcuts if user is in a form field.
-			if ( isInput ) {
-				return;
-			}
-
-			// J: Next submission.
-			if ( e.key === 'j' || e.key === 'J' ) {
-				if ( siblings.next ) {
-					navigateToSubmission( siblings.next );
-				}
-				return;
-			}
-
-			// K: Previous submission.
-			if ( e.key === 'k' || e.key === 'K' ) {
-				if ( siblings.prev ) {
-					navigateToSubmission( siblings.prev );
-				}
-				return;
-			}
-
-			// 0-9: Quick score (only when not read-only and not in input).
-			if ( ! isReadOnly && assignment && /^[0-9]$/.test( e.key ) ) {
-				const digit = parseInt( e.key, 10 );
-				const quickScore =
-					digit === 0 ? assignment.max_points : digit * 10;
-
-				if ( quickScore <= assignment.max_points ) {
-					setScore( quickScore );
-					setHasChanges( true );
-				}
+		const askFirst = ( event ) => {
+			if ( dirty.isDirty() ) {
+				event.preventDefault();
+				event.returnValue = true;
 			}
 		};
 
-		document.addEventListener( 'keydown', handleKeyDown );
-		return () => {
-			document.removeEventListener( 'keydown', handleKeyDown );
-		};
-	}, [ currentStatus, siblings, assignment, saveGrade, saveAndNext ] );
+		window.addEventListener( 'beforeunload', askFirst );
 
-	if ( loading ) {
-		return (
-			<div
-				style={ {
-					display: 'flex',
-					justifyContent: 'center',
-					alignItems: 'center',
-					minHeight: 400,
-				} }
-			>
-				<Spin size="large" />
-			</div>
+		return () => window.removeEventListener( 'beforeunload', askFirst );
+	}, [ hasChanges, surface, dirty ] );
+
+	/**
+	 * Handle a key pressed in the screen, or in the feedback editor.
+	 *
+	 * @param {Object} event Keyboard event.
+	 */
+	const handleKey = ( event ) => {
+		const key = event.key?.toLowerCase();
+
+		if ( event.ctrlKey || event.metaKey ) {
+			// Save, or save and go to the next one.
+			if ( key === 's' || key === 'enter' ) {
+				event.preventDefault();
+				if ( ! isReadOnly ) {
+					( key === 's' ? saveGrade : saveAndNext )();
+				}
+			}
+			return;
+		}
+
+		if ( event.altKey || isField( event.target ) ) {
+			return;
+		}
+
+		if ( key === 'escape' ) {
+			goToQueue();
+		} else if ( key === 'j' && siblings.next ) {
+			goToSubmission( siblings.next );
+		} else if ( key === 'k' && siblings.prev ) {
+			goToSubmission( siblings.prev );
+		} else if ( ! isReadOnly && /^[0-9]$/.test( key ) ) {
+			// 1-9: 10 to 90 points. 0: the maximum.
+			const quickScore = Number( key ) * 10 || assignment.max_points;
+
+			if ( quickScore <= assignment.max_points ) {
+				changeScore( quickScore );
+			}
+		}
+	};
+
+	useShortcuts( rootRef, handleKey );
+
+	/**
+	 * Set the score as the grader's change.
+	 *
+	 * @param {number|null} value Score.
+	 */
+	const changeScore = ( value ) => {
+		setScore( value );
+		setScoreWarning(
+			value !== null && ( value < 0 || value > assignment.max_points )
+				? sprintf(
+						/* translators: %d: maximum points */
+						__(
+							'Score must be between 0 and %d.',
+							'pressprimer-assignment'
+						),
+						assignment.max_points
+				  )
+				: ''
 		);
-	}
+		markChanged();
+	};
 
-	if ( ! submission || ! assignment ) {
-		return (
-			<Alert
-				message={ __(
-					'Submission not found.',
-					'pressprimer-assignment'
-				) }
-				type="error"
-				showIcon
-			/>
-		);
-	}
-
-	const isReadOnly = currentStatus === 'returned';
-	const scoreIsValid =
-		score !== null && score >= 0 && score <= assignment.max_points;
-	const passing = scoreIsValid && score >= assignment.passing_score;
-	const percentage =
-		scoreIsValid && assignment.max_points > 0
-			? Math.round( ( score / assignment.max_points ) * 100 )
+	const preview = getGradePreview( {
+		score,
+		hasChanges,
+		submission,
+		assignment,
+		lateStatus,
+	} );
+	const toPercentage = ( points ) =>
+		preview.isValid && preview.maxPoints > 0
+			? Math.round( ( points / preview.maxPoints ) * 100 )
 			: null;
+	const percentage = toPercentage( score );
 
 	// Generate quick score values (multiples of 10 up to max_points).
 	const quickScoreValues = [];
@@ -599,11 +572,12 @@ const GradingForm = ( { submissionId } ) => {
 	}
 
 	return (
-		<div className="ppa-grading-interface">
+		<div className="ppa-grading-interface" ref={ rootRef }>
+			{ modalHolder }
 			{ /* Header */ }
 			<div className="ppa-grading-header">
 				<div className="ppa-grading-header-left">
-					<Button onClick={ navigateToList }>
+					<Button onClick={ goToQueue }>
 						{ __( '← Back to Queue', 'pressprimer-assignment' ) }
 					</Button>
 				</div>
@@ -632,9 +606,7 @@ const GradingForm = ( { submissionId } ) => {
 					<Space>
 						<Button
 							disabled={ ! siblings.prev }
-							onClick={ () =>
-								navigateToSubmission( siblings.prev )
-							}
+							onClick={ () => goToSubmission( siblings.prev ) }
 							icon={ <LeftOutlined /> }
 							size="small"
 						>
@@ -642,9 +614,7 @@ const GradingForm = ( { submissionId } ) => {
 						</Button>
 						<Button
 							disabled={ ! siblings.next }
-							onClick={ () =>
-								navigateToSubmission( siblings.next )
-							}
+							onClick={ () => goToSubmission( siblings.next ) }
 							size="small"
 						>
 							{ __( 'Next', 'pressprimer-assignment' ) }{ ' ' }
@@ -743,18 +713,22 @@ const GradingForm = ( { submissionId } ) => {
 							schoolGrading.aiCompatible !== false &&
 							! isReadOnly && (
 								<div style={ { padding: '0 16px 16px' } }>
-									<ProofreadingPanel
-										submissionId={ submissionId }
-										providerConfigured={
-											!! schoolGrading.providerConfigured
-										}
-										onInsertFeedback={ ( text ) => {
-											setFeedback( ( prev ) =>
-												prev ? prev + '\n' + text : text
-											);
-											setHasChanges( true );
-										} }
-									/>
+									<PanelBoundary>
+										<ProofreadingPanel
+											submissionId={ submissionId }
+											providerConfigured={
+												!! schoolGrading.providerConfigured
+											}
+											onInsertFeedback={ ( text ) => {
+												setFeedback( ( prev ) =>
+													prev
+														? prev + '\n' + text
+														: text
+												);
+												markChanged();
+											} }
+										/>
+									</PanelBoundary>
 								</div>
 							) }
 					</Card>
@@ -917,115 +891,131 @@ const GradingForm = ( { submissionId } ) => {
 							! isReadOnly && (
 								<>
 									<Divider />
-									<AIGradingPanel
-										submissionId={ submissionId }
-										hasRubric={
-											!! (
-												RubricPanel &&
-												educatorGrading?.rubric
-											)
-										}
-										providerConfigured={
-											!! schoolGrading.providerConfigured
-										}
-										aiAutoGrade={
-											!! schoolGrading.aiAutoGrade
-										}
-										preloadedSuggestions={
-											schoolGrading?.aiSuggestions || null
-										}
-										onApplySuggestions={ ( {
-											criteria,
-											overallFeedback,
-											suggestedScore,
-										} ) => {
-											// Apply overall feedback.
-											if ( overallFeedback ) {
-												setFeedback( overallFeedback );
-												setHasChanges( true );
+									<PanelBoundary>
+										<AIGradingPanel
+											submissionId={ submissionId }
+											hasRubric={
+												!! (
+													RubricPanel &&
+													educatorGrading?.rubric
+												)
 											}
+											providerConfigured={
+												!! schoolGrading.providerConfigured
+											}
+											aiAutoGrade={
+												!! schoolGrading.aiAutoGrade
+											}
+											preloadedSuggestions={
+												schoolGrading?.aiSuggestions ||
+												null
+											}
+											onApplySuggestions={ ( {
+												criteria,
+												overallFeedback,
+												suggestedScore,
+											} ) => {
+												// Apply overall feedback.
+												if ( overallFeedback ) {
+													setFeedback(
+														overallFeedback
+													);
+													markChanged();
+												}
 
-											// Apply per-criterion scores to
-											// the rubric panel (if present).
-											if (
-												criteria &&
-												criteria.length > 0 &&
-												educatorGrading?.rubric
-											) {
-												const newScores = criteria.map(
-													( c ) => {
-														const pts =
-															c.suggested_points !==
-															undefined
-																? c.suggested_points
-																: null;
-														return {
-															criterion_id:
-																c.criterion_id,
-															level_id:
-																c.suggested_level_id ||
-																null,
-															points: pts,
-															feedback:
-																c.feedback ||
-																'',
-														};
-													}
-												);
+												// Apply per-criterion scores to
+												// the rubric panel (if present).
+												if (
+													criteria &&
+													criteria.length > 0 &&
+													educatorGrading?.rubric
+												) {
+													const newScores =
+														criteria.map( ( c ) => {
+															const pts =
+																c.suggested_points !==
+																undefined
+																	? c.suggested_points
+																	: null;
+															return {
+																criterion_id:
+																	c.criterion_id,
+																level_id:
+																	c.suggested_level_id ||
+																	null,
+																points: pts,
+																feedback:
+																	c.feedback ||
+																	'',
+															};
+														} );
 
-												setRubricScores( ( prev ) => {
-													// Merge AI suggestions with
-													// any existing manual scores.
-													const merged = [ ...prev ];
-													newScores.forEach(
-														( ns ) => {
-															const idx =
-																merged.findIndex(
-																	( m ) =>
-																		m.criterion_id ===
-																		ns.criterion_id
-																);
-															if ( idx >= 0 ) {
-																merged[ idx ] =
-																	ns;
-															} else {
-																merged.push(
-																	ns
-																);
-															}
+													setRubricScores(
+														( prev ) => {
+															// Merge AI suggestions with
+															// any existing manual scores.
+															const merged = [
+																...prev,
+															];
+															newScores.forEach(
+																( ns ) => {
+																	const idx =
+																		merged.findIndex(
+																			(
+																				m
+																			) =>
+																				m.criterion_id ===
+																				ns.criterion_id
+																		);
+																	if (
+																		idx >= 0
+																	) {
+																		merged[
+																			idx
+																		] = ns;
+																	} else {
+																		merged.push(
+																			ns
+																		);
+																	}
+																}
+															);
+															return merged;
 														}
 													);
-													return merged;
-												} );
 
-												// Force RubricPanel remount so
-												// it re-initializes with the
-												// AI-applied scores.
-												setRubricKey( ( k ) => k + 1 );
-												setHasChanges( true );
-
-												// Sum points for score field.
-												const totalFromAI =
-													newScores.reduce(
-														( sum, s ) =>
-															sum +
-															( s.points || 0 ),
-														0
+													// Force RubricPanel remount so
+													// it re-initializes with the
+													// AI-applied scores.
+													setRubricKey(
+														( k ) => k + 1
 													);
-												if ( totalFromAI > 0 ) {
-													setScore( totalFromAI );
+													markChanged();
+
+													// Sum points for score field.
+													const totalFromAI =
+														newScores.reduce(
+															( sum, s ) =>
+																sum +
+																( s.points ||
+																	0 ),
+															0
+														);
+													if ( totalFromAI > 0 ) {
+														setScore( totalFromAI );
+													}
+												} else if (
+													suggestedScore !== null &&
+													suggestedScore !== undefined
+												) {
+													// Non-rubric mode: apply
+													// the suggested overall score.
+													setScore( suggestedScore );
+													markChanged();
 												}
-											} else if (
-												suggestedScore !== null &&
-												suggestedScore !== undefined
-											) {
-												// Non-rubric mode: apply
-												// the suggested overall score.
-												setScore( suggestedScore );
-												setHasChanges( true );
-											}
-										} }
-									/>
+											} }
+										/>
+									</PanelBoundary>
 								</>
 							) }
 
@@ -1047,36 +1037,39 @@ const GradingForm = ( { submissionId } ) => {
 						{ RubricPanel && educatorGrading?.rubric && (
 							<>
 								<Divider />
-								<RubricPanel
-									key={ rubricKey }
-									rubricData={ educatorGrading.rubric }
-									existingScores={
-										rubricScores.length > 0
-											? rubricScores
-											: educatorGrading.existing_scores ||
-											  []
-									}
-									onTotalChange={ ( total ) => {
-										setScore( total );
-										// The panel also reports its total once
-										// on load, matching the saved grade.
-										// Only a different total is an unsaved
-										// change; marking the load as one made
-										// the auto-save re-grade the submission.
-										if (
-											score === null ||
-											score === undefined ||
-											Math.abs( total - score ) > 0.001
-										) {
-											setHasChanges( true );
+								<PanelBoundary>
+									<RubricPanel
+										key={ rubricKey }
+										rubricData={ educatorGrading.rubric }
+										existingScores={
+											rubricScores.length > 0
+												? rubricScores
+												: educatorGrading.existing_scores ||
+												  []
 										}
-									} }
-									onScoresChange={ ( scores ) => {
-										setRubricScores( scores );
-										setHasChanges( true );
-									} }
-									disabled={ isReadOnly }
-								/>
+										onTotalChange={ ( total ) => {
+											setScore( total );
+											// The panel also reports its total once
+											// on load, matching the saved grade.
+											// Only a different total is an unsaved
+											// change; marking the load as one made
+											// the auto-save re-grade the submission.
+											if (
+												score === null ||
+												score === undefined ||
+												Math.abs( total - score ) >
+													0.001
+											) {
+												markChanged();
+											}
+										} }
+										onScoresChange={ ( scores ) => {
+											setRubricScores( scores );
+											markChanged();
+										} }
+										disabled={ isReadOnly }
+									/>
+								</PanelBoundary>
 							</>
 						) }
 
@@ -1097,15 +1090,19 @@ const GradingForm = ( { submissionId } ) => {
 						{ PlagiarismPanel && ! isReadOnly && (
 							<>
 								<Divider />
-								<PlagiarismPanel
-									submissionId={ submissionId }
-									onInsertFeedback={ ( text ) => {
-										setFeedback( ( prev ) =>
-											prev ? prev + '\n\n' + text : text
-										);
-										setHasChanges( true );
-									} }
-								/>
+								<PanelBoundary>
+									<PlagiarismPanel
+										submissionId={ submissionId }
+										onInsertFeedback={ ( text ) => {
+											setFeedback( ( prev ) =>
+												prev
+													? prev + '\n\n' + text
+													: text
+											);
+											markChanged();
+										} }
+									/>
+								</PanelBoundary>
 							</>
 						) }
 
@@ -1127,29 +1124,7 @@ const GradingForm = ( { submissionId } ) => {
 								<InputNumber
 									id="ppa-score-input"
 									value={ score }
-									onChange={ ( val ) => {
-										setScore( val );
-										setHasChanges( true );
-										if ( val === null || val === '' ) {
-											setScoreWarning( '' );
-										} else if (
-											val < 0 ||
-											val > assignment.max_points
-										) {
-											setScoreWarning(
-												sprintf(
-													/* translators: %d: maximum points */
-													__(
-														'Score must be between 0 and %d.',
-														'pressprimer-assignment'
-													),
-													assignment.max_points
-												)
-											);
-										} else {
-											setScoreWarning( '' );
-										}
-									} }
+									onChange={ changeScore }
 									status={
 										scoreWarning ? 'warning' : undefined
 									}
@@ -1158,7 +1133,7 @@ const GradingForm = ( { submissionId } ) => {
 									disabled={ isReadOnly }
 								/>
 								<Text>
-									/ { assignment.max_points }{ ' ' }
+									/ { preview.maxPoints }{ ' ' }
 									{ __( 'points', 'pressprimer-assignment' ) }
 								</Text>
 								{ percentage !== null && (
@@ -1181,12 +1156,11 @@ const GradingForm = ( { submissionId } ) => {
 								</div>
 							) }
 
-							{ /* Late penalty itemization (2.2): the stored
+							{ /* Late penalty itemization (2.2): the saved
 							    breakdown after grading, or a live preview of
 							    the deduction that will apply before it. */ }
 							{ ( () => {
-								const stored = submission.late_penalty;
-								const info = stored || lateStatus;
+								const info = preview.late;
 
 								if ( ! info ) {
 									return null;
@@ -1214,39 +1188,26 @@ const GradingForm = ( { submissionId } ) => {
 
 								let breakdown = null;
 
-								if ( stored ) {
+								if ( info.isSaved ) {
 									breakdown = sprintf(
 										/* translators: 1: raw score, 2: deduction, 3: final score */
 										__(
 											'Raw score %1$s − %2$s late deduction = %3$s final',
 											'pressprimer-assignment'
 										),
-										stored.raw_score,
-										stored.deduction,
-										stored.final_score
+										info.raw_score,
+										info.deduction,
+										info.final_score
 									);
-								} else if (
-									score !== null &&
-									score !== undefined
-								) {
-									const pct =
-										parseFloat( info.penalty_percent ) || 0;
-									const base =
-										info.basis === 'raw_score'
-											? score
-											: assignment.max_points;
-									const deduction = Math.min(
-										Math.round( base * pct ) / 100,
-										score
-									);
+								} else if ( preview.isValid ) {
 									breakdown = sprintf(
 										/* translators: 1: deduction preview, 2: final score preview */
 										__(
 											'Deduction preview: −%1$s → final %2$s (applied when the grade is saved)',
 											'pressprimer-assignment'
 										),
-										deduction.toFixed( 2 ),
-										( score - deduction ).toFixed( 2 )
+										info.deduction.toFixed( 2 ),
+										info.final_score.toFixed( 2 )
 									);
 								} else {
 									breakdown = __(
@@ -1322,8 +1283,7 @@ const GradingForm = ( { submissionId } ) => {
 															: 'default'
 													}
 													onClick={ () => {
-														setScore( val );
-														setHasChanges( true );
+														changeScore( val );
 													} }
 													style={ {
 														marginRight: 4,
@@ -1339,12 +1299,12 @@ const GradingForm = ( { submissionId } ) => {
 							) }
 
 							{ /* Pass/Fail Preview */ }
-							{ scoreIsValid && (
+							{ preview.isValid && (
 								<div
 									className="ppa-pass-preview"
 									style={ { marginTop: 12 } }
 								>
-									{ passing ? (
+									{ preview.passed ? (
 										<Tag
 											icon={ <CheckCircleOutlined /> }
 											color="success"
@@ -1355,7 +1315,9 @@ const GradingForm = ( { submissionId } ) => {
 													'Passing (%1$d%%)',
 													'pressprimer-assignment'
 												),
-												percentage
+												toPercentage(
+													preview.finalScore
+												)
 											) }
 										</Tag>
 									) : (
@@ -1398,8 +1360,9 @@ const GradingForm = ( { submissionId } ) => {
 								value={ feedback }
 								onChange={ ( html ) => {
 									setFeedback( html );
-									setHasChanges( true );
+									markChanged();
 								} }
+								onKeyDown={ handleKey }
 								placeholder={ __(
 									'Enter feedback for the student…',
 									'pressprimer-assignment'
@@ -1430,7 +1393,7 @@ const GradingForm = ( { submissionId } ) => {
 										type="primary"
 										icon={ <SendOutlined /> }
 										onClick={ returnToStudent }
-										disabled={ ! scoreIsValid }
+										disabled={ ! preview.isValid || saving }
 										className="ppa-btn-return"
 									>
 										{ __(
