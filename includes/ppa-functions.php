@@ -200,6 +200,22 @@ if ( ! function_exists( 'pressprimer_assignment_enqueue_portable_editor' ) ) {
 	}
 }
 
+if ( ! function_exists( 'pressprimer_assignment_enqueue_portable_grading' ) ) {
+	/**
+	 * Let a page outside wp-admin open the grading screens.
+	 *
+	 * Call it on wp_enqueue_scripts, only for users who can grade. Then, in the
+	 * page's own script (with ppa-grading-loader as a dependency):
+	 *
+	 *     PPA.grading.load().then( ( grading ) => grading.mount( element, { view: 'grade', submissionId, nav } ) );
+	 *
+	 * @since 3.0.0
+	 */
+	function pressprimer_assignment_enqueue_portable_grading() {
+		PressPrimer_Assignment_Portable_Bundles::enqueue_grading();
+	}
+}
+
 if ( ! function_exists( 'pressprimer_assignment_get_grade_url' ) ) {
 	/**
 	 * Get the address where someone grades a submission.

@@ -5,13 +5,13 @@
  * @since 3.0.0
  */
 
-import { createRoot, useEffect, useState } from '@wordpress/element';
+import { useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { addQueryArgs } from '@wordpress/url';
-import { Alert, ConfigProvider, Spin } from 'antd';
+import { Alert, Spin } from 'antd';
 import AssignmentEditor from '../assignment-editor/components/AssignmentEditor';
-import { getPopupContainer, getTheme } from '../shell/theme';
+import { mountScreen } from '../shared/mountScreen';
 
 /** What a host's nav doesn't have does nothing. */
 const EMPTY_NAV = {
@@ -22,26 +22,25 @@ const EMPTY_NAV = {
 	back: () => {},
 };
 
-/** The mounted editors' unmount functions, by element. */
-const mounted = new WeakMap();
-
 /**
  * Fetches the editor's data, then shows the editor.
  *
- * @param {Object}  props           Component props.
- * @param {Element} props.container The host's element.
- * @param {Object}  props.options   Options from mount().
+ * @param {Object} props         Component props.
+ * @param {Object} props.options Options from mount().
+ * @param {Object} props.theme   Ant Design's theme.
  */
-const MountedEditor = ( { container, options } ) => {
-	const { id, surface, nav, initial, onError, onSaved, onDirtyChange } =
-		options;
+const MountedEditor = ( { options, theme } ) => {
+	const {
+		id = 0,
+		surface,
+		nav,
+		initial,
+		onError,
+		onSaved,
+		onDirtyChange,
+	} = options;
 	const [ data, setData ] = useState( null );
 	const [ hasFailed, setHasFailed ] = useState( false );
-
-	const [ theme ] = useState( () => getTheme( container ) );
-	const [ direction ] = useState(
-		() => window.getComputedStyle( container ).direction
-	);
 
 	useEffect( () => {
 		let isCurrent = true;
@@ -86,36 +85,22 @@ const MountedEditor = ( { container, options } ) => {
 		);
 	}
 
-	return (
-		<ConfigProvider
+	return data ? (
+		<AssignmentEditor
+			data={ data }
+			surface={ surface }
+			nav={ nav }
 			theme={ theme }
-			direction={ direction }
-			getPopupContainer={ () => getPopupContainer( container ) }
-		>
-			{ data ? (
-				<AssignmentEditor
-					data={ data }
-					surface={ surface }
-					nav={ nav }
-					theme={ theme }
-					onSaved={ onSaved }
-					onDirtyChange={ onDirtyChange }
-				/>
-			) : (
-				<div
-					role="status"
-					style={ { padding: 48, textAlign: 'center' } }
-				>
-					<Spin size="large" />
-					<span className="screen-reader-text">
-						{ __(
-							'Loading the assignment…',
-							'pressprimer-assignment'
-						) }
-					</span>
-				</div>
-			) }
-		</ConfigProvider>
+			onSaved={ onSaved }
+			onDirtyChange={ onDirtyChange }
+		/>
+	) : (
+		<div role="status" style={ { padding: 48, textAlign: 'center' } }>
+			<Spin size="large" />
+			<span className="screen-reader-text">
+				{ __( 'Loading the assignment…', 'pressprimer-assignment' ) }
+			</span>
+		</div>
 	);
 };
 
@@ -143,28 +128,12 @@ export const mount = ( el, options ) => {
 		throw new TypeError( `Unknown editor type: ${ options.type }` );
 	}
 
-	mounted.get( el )?.();
-
-	const nav = { ...EMPTY_NAV, ...options.nav };
-	const root = createRoot( el );
-	root.render(
-		<MountedEditor
-			container={ el }
-			options={ { id: 0, surface: 'dashboard', ...options, nav } }
-		/>
+	return mountScreen(
+		el,
+		options,
+		EMPTY_NAV,
+		( screenOptions, { theme } ) => (
+			<MountedEditor options={ screenOptions } theme={ theme } />
+		)
 	);
-
-	const unmount = () => {
-		// Only once: another editor may be in the element by now.
-		if ( mounted.get( el ) === unmount ) {
-			mounted.delete( el );
-			root.unmount();
-
-			// A save that finishes now must not bring the user back here.
-			Object.assign( nav, EMPTY_NAV );
-		}
-	};
-	mounted.set( el, unmount );
-
-	return unmount;
 };

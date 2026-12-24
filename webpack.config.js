@@ -25,6 +25,13 @@ module.exports = {
 			'grading-interface',
 			'index.js'
 		),
+		grading: path.resolve( process.cwd(), 'src', 'grading', 'index.js' ),
+		'grading-loader': path.resolve(
+			process.cwd(),
+			'src',
+			'grading',
+			'loader.js'
+		),
 		dashboard: path.resolve(
 			process.cwd(),
 			'src',

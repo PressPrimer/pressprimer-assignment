@@ -9,26 +9,13 @@
  * @since 3.0.0
  */
 
-import { ConfigProvider, message } from 'antd';
 import { getSlotRegistry } from '../assignment-editor/slots';
-import { getTheme } from '../shell/theme';
+import { setUpMessages } from '../shared/mountScreen';
 import { mount } from './mount';
 import '../assignment-editor/dashboard.css';
 import '../shared/components/RichTextEditor.dashboard.css';
 
-// Messages are outside the editor, so they need the theme too.
-ConfigProvider.config( {
-	holderRender: ( children ) => (
-		<ConfigProvider theme={ getTheme() }>{ children }</ConfigProvider>
-	),
-} );
-
-message.config( {
-	top: 50,
-	duration: 10,
-	maxCount: 3,
-} );
-
+setUpMessages();
 getSlotRegistry();
 
 Object.assign( window.PPA.editors, { version: 1, mount } );

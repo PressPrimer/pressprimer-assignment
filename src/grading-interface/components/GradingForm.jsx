@@ -33,6 +33,7 @@ import {
 	Typography,
 	Divider,
 	Alert,
+	Avatar,
 } from 'antd';
 import {
 	LeftOutlined,
@@ -44,6 +45,7 @@ import {
 } from '@ant-design/icons';
 import { useAdjacent } from '../../grading/useAdjacent';
 import { useGradingContext } from '../../grading/GradingContext';
+import { emitGradeSaved } from '../../grading/events';
 import GradingSlots from '../../grading/GradingSlots';
 import { createGradeApi } from '../../grading/gradeApi';
 import { getGradePreview, getRawScore } from '../../grading/gradePreview';
@@ -486,6 +488,11 @@ const GradingForm = ( {
 					dirty.markClean();
 				}
 
+				emitGradeSaved( {
+					submissionId,
+					status: getSubmission().status,
+					surface,
+				} );
 				onSaved?.( {
 					submissionId,
 					status: getSubmission().status,
@@ -519,6 +526,7 @@ const GradingForm = ( {
 			submissionId,
 			assignment,
 			lateStatus,
+			surface,
 			RubricPanel,
 			slotHost,
 			dirty,
@@ -924,6 +932,14 @@ const GradingForm = ( {
 						{ /* Student Info */ }
 						<div className="ppa-student-info">
 							<Title level={ 5 } style={ { marginBottom: 4 } }>
+								{ surface === 'dashboard' &&
+									data.student.avatar_url && (
+										<Avatar
+											src={ data.student.avatar_url }
+											alt=""
+											style={ { marginInlineEnd: 8 } }
+										/>
+									) }
 								{ submission.student_name }
 							</Title>
 							<Text type="secondary">

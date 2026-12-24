@@ -51,7 +51,7 @@ const getLoadErrorMessage = ( error ) => {
  * @param {Object}   [props.data]              The screen's data, when the page has it.
  * @param {Function} [props.getPopupContainer] Returns the element popups belong in.
  * @param {Object}   [props.theme]             Ant Design's theme.
- * @param {Function} [props.onError]           Called with { status, code } when loading fails.
+ * @param {Function} [props.onError]           Called with { status, code } when loading fails. The screen then shows nothing.
  * @param {Function} props.children            Gets the data, returns the screen.
  */
 const SubmissionLoader = ( {
@@ -100,12 +100,31 @@ const SubmissionLoader = ( {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [] );
 
+	// Front of the browser tab's title. wp-admin has it from the server.
+	const title = 'dashboard' === surface ? data?.title : '';
+	useEffect( () => {
+		if ( ! title ) {
+			return;
+		}
+
+		const pageTitle = document.title;
+		const newTitle = `${ title } – ${ pageTitle }`;
+		document.title = newTitle;
+
+		return () => {
+			// Not when the dashboard has changed it since.
+			if ( document.title === newTitle ) {
+				document.title = pageTitle;
+			}
+		};
+	}, [ title ] );
+
 	const context = useMemo(
 		() => ( {
 			surface,
 			nav,
 			site: data?.site,
-			restNonce: data?.nonce || '',
+			restNonce: data?.nonce || apiFetch.nonceMiddleware?.nonce || '',
 			getPopupContainer,
 			theme,
 		} ),
@@ -113,7 +132,8 @@ const SubmissionLoader = ( {
 	);
 
 	if ( error ) {
-		return (
+		// The host shows its own.
+		return onError ? null : (
 			<Alert
 				message={ getLoadErrorMessage( error ) }
 				type="error"

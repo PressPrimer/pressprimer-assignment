@@ -1,0 +1,25 @@
+/**
+ * Events other scripts on the page can listen for, on document
+ *
+ * @package
+ * @since 3.0.0
+ */
+
+const emit = ( name, detail ) =>
+	document.dispatchEvent( new CustomEvent( name, { detail } ) );
+
+/**
+ * Announce a saved grade, and that it was returned when it was.
+ *
+ * @param {{submissionId: number, status: string, surface: string}} detail Event detail.
+ */
+export const emitGradeSaved = ( detail ) => {
+	emit( 'ppa-grade-saved', detail );
+
+	if ( 'returned' === detail.status ) {
+		emit( 'ppa-submission-returned', {
+			submissionId: detail.submissionId,
+			surface: detail.surface,
+		} );
+	}
+};

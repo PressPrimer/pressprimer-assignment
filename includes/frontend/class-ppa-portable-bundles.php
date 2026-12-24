@@ -15,8 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Portable bundles class
  *
- * Lets a page outside wp-admin open the assignment editor or the document
- * viewers without loading them on every visit. The page gets a small loader and
+ * Lets a page outside wp-admin open the assignment editor, the grading screens
+ * or the document viewers without loading them on every visit. The page gets a small loader and
  * a manifest. The loader adds the bundle, and the add-on scripts that go with
  * it, when it's first needed.
  *
@@ -30,6 +30,27 @@ class PressPrimer_Assignment_Portable_Bundles {
 	 * @since 3.0.0
 	 */
 	const REGISTRIES_HANDLE = 'ppa-registries';
+
+	/**
+	 * Bundles, with the handle of each one's script
+	 *
+	 * 'ppa-grading' is wp-admin's stylesheet.
+	 *
+	 * @since 3.0.0
+	 */
+	const HANDLES = [
+		'editors' => 'ppa-editors',
+		'grading' => 'ppa-grading-app',
+		'viewers' => 'ppa-viewers',
+	];
+
+	/**
+	 * Add-on scripts whose data is on the page already
+	 *
+	 * @since 3.0.0
+	 * @var bool[]
+	 */
+	private static $printed_data = [];
 
 	/**
 	 * Whether each bundle was enqueued already
@@ -61,17 +82,30 @@ class PressPrimer_Assignment_Portable_Bundles {
 		// The viewers load their libraries from here.
 		wp_add_inline_script( self::REGISTRIES_HANDLE, sprintf( 'window.PPA.viewers.buildUrl = %s;', wp_json_encode( PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/' ) ) );
 
-		foreach ( [ 'editors', 'editors-loader', 'viewers', 'viewers-loader' ] as $name ) {
-			$asset = self::get_asset( $name );
-
-			wp_register_script(
-				'ppa-' . $name,
-				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/' . $name . '.js',
-				array_merge( $asset['dependencies'], [ self::REGISTRIES_HANDLE ] ),
-				$asset['version'],
-				true
-			);
+		foreach ( self::HANDLES as $name => $handle ) {
+			self::register_script( $handle, $name );
+			self::register_script( 'ppa-' . $name . '-loader', $name . '-loader' );
 		}
+	}
+
+	/**
+	 * Register one built script
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $handle Script handle.
+	 * @param string $file   File name in build/, without its extension.
+	 */
+	private static function register_script( $handle, $file ) {
+		$asset = self::get_asset( $file );
+
+		wp_register_script(
+			$handle,
+			PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/' . $file . '.js',
+			array_merge( $asset['dependencies'], [ self::REGISTRIES_HANDLE ] ),
+			$asset['version'],
+			true
+		);
 	}
 
 	/**
@@ -104,6 +138,33 @@ class PressPrimer_Assignment_Portable_Bundles {
 	}
 
 	/**
+	 * Put what the grading screens need on the page
+	 *
+	 * @since 3.0.0
+	 */
+	public static function enqueue_grading() {
+		/**
+		 * Filters the add-on scripts that load with the grading and submission
+		 * detail screens on the front-end dashboard.
+		 *
+		 * They register panels with window.PPA.grading.registerSlot(). See
+		 * 'pressprimer_assignment_editor_extension_handles' for how to register
+		 * the scripts, and 'pressprimer_assignment_viewer_extension_handles'
+		 * for document viewers.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param array[] $handles Script handle => [ 'capability' => string, 'surfaces' => [ 'dashboard' ] ]. Both are optional.
+		 */
+		$handles = (array) apply_filters( 'pressprimer_assignment_grading_extension_handles', [] );
+
+		self::enqueue( 'grading', $handles + self::get_viewer_handles( [ 'grading', 'detail' ] ) );
+
+		// WordPress can't add TinyMCE to a page later.
+		wp_enqueue_editor();
+	}
+
+	/**
 	 * Put what the document viewers need on a dashboard page
 	 *
 	 * For learners' own work. The grading screen has the viewers inside.
@@ -111,7 +172,7 @@ class PressPrimer_Assignment_Portable_Bundles {
 	 * @since 3.0.0
 	 */
 	public static function enqueue_viewers() {
-		self::enqueue( 'viewers', self::get_learner_viewer_handles() );
+		self::enqueue( 'viewers', self::get_viewer_handles( [ 'learner' ] ) );
 	}
 
 	/**
@@ -132,7 +193,7 @@ class PressPrimer_Assignment_Portable_Bundles {
 				unset( $options['surfaces'] );
 				return $options;
 			},
-			self::get_learner_viewer_handles()
+			self::get_viewer_handles( [ 'learner' ] )
 		);
 
 		foreach ( self::get_extension_handles( $handles ) as $handle ) {
@@ -145,16 +206,19 @@ class PressPrimer_Assignment_Portable_Bundles {
 	}
 
 	/**
-	 * Get the add-on scripts with viewers for a learner's own work
+	 * Get the add-on scripts with viewers for some contexts
 	 *
 	 * @since 3.0.0
 	 *
+	 * @param string[] $contexts 'grading', 'detail' or 'learner'. A script loads when it has one of them.
 	 * @return array[] Script handle => options.
 	 */
-	private static function get_learner_viewer_handles() {
+	private static function get_viewer_handles( $contexts ) {
 		/**
-		 * Filters the add-on scripts that load with the document viewers where a
-		 * learner sees their own work.
+		 * Filters the add-on scripts that load with the document viewers outside
+		 * wp-admin: where a learner sees their own work ('learner'), and on the
+		 * dashboard's grading and submission detail screens ('grading' and
+		 * 'detail').
 		 *
 		 * They register viewers with window.PPA.viewers.registerViewer(). See
 		 * 'pressprimer_assignment_editor_extension_handles' for how to register
@@ -162,14 +226,14 @@ class PressPrimer_Assignment_Portable_Bundles {
 		 *
 		 * @since 3.0.0
 		 *
-		 * @param array[] $handles Script handle => [ 'contexts' => [ 'learner' ], 'capability' => string, 'surfaces' => [ 'dashboard' ] ]. Only those with the 'learner' context load. The rest is optional.
+		 * @param array[] $handles Script handle => [ 'contexts' => string[], 'capability' => string, 'surfaces' => [ 'dashboard' ] ]. Only 'contexts' is required.
 		 */
 		$handles = (array) apply_filters( 'pressprimer_assignment_viewer_extension_handles', [] );
 
 		return array_filter(
 			$handles,
-			static function ( $options ) {
-				return in_array( 'learner', (array) ( $options['contexts'] ?? [] ), true );
+			static function ( $options ) use ( $contexts ) {
+				return (bool) array_intersect( $contexts, (array) ( $options['contexts'] ?? [] ) );
 			}
 		);
 	}
@@ -188,8 +252,8 @@ class PressPrimer_Assignment_Portable_Bundles {
 		}
 		self::$enqueued[ $name ] = true;
 
-		$handle     = 'ppa-' . $name;
-		$loader     = wp_scripts()->registered[ $handle . '-loader' ];
+		$handle     = self::HANDLES[ $name ];
+		$loader     = wp_scripts()->registered[ 'ppa-' . $name . '-loader' ];
 		$extensions = self::get_extension_handles( $handles );
 		$manifest   = self::get_manifest_entry( $handle, 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
@@ -213,6 +277,12 @@ class PressPrimer_Assignment_Portable_Bundles {
 			$script                   = wp_scripts()->registered[ $extension ];
 			$dependencies             = array_merge( $dependencies, $script->deps );
 			$manifest['extensions'][] = self::get_manifest_entry( $extension, $script->textdomain, $script->translations_path );
+
+			// Once, when another bundle's loader has this script too.
+			if ( isset( self::$printed_data[ $extension ] ) ) {
+				continue;
+			}
+			self::$printed_data[ $extension ] = true;
 
 			foreach ( array_merge( [ wp_scripts()->get_data( $extension, 'data' ) ], (array) wp_scripts()->get_data( $extension, 'before' ) ) as $code ) {
 				if ( $code ) {

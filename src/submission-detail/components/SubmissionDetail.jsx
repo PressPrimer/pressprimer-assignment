@@ -37,33 +37,11 @@ import { useGradingContext } from '../../grading/GradingContext';
 import GradingSlots from '../../grading/GradingSlots';
 import { createReadOnlyGrade } from '../../grading/gradeApi';
 import { useSlotHost } from '../../grading/slots';
+import { STATUS_CONFIG } from '../../grading/status';
 import SubmissionDocuments from '../../grading/SubmissionDocuments';
 import SubmissionLoader from '../../grading/SubmissionLoader';
 
 const { Title, Text, Paragraph } = Typography;
-
-/**
- * Status label mapping.
- */
-const STATUS_CONFIG = {
-	draft: { label: __( 'Draft', 'pressprimer-assignment' ), color: 'default' },
-	submitted: {
-		label: __( 'Submitted', 'pressprimer-assignment' ),
-		color: 'blue',
-	},
-	grading: {
-		label: __( 'Grading', 'pressprimer-assignment' ),
-		color: 'orange',
-	},
-	graded: {
-		label: __( 'Graded', 'pressprimer-assignment' ),
-		color: 'purple',
-	},
-	returned: {
-		label: __( 'Returned', 'pressprimer-assignment' ),
-		color: 'green',
-	},
-};
 
 const noop = () => {};
 
@@ -470,7 +448,7 @@ const Detail = ( { submissionId, data } ) => {
 						<Button
 							type="primary"
 							icon={ <EditOutlined /> }
-							href={ nav.gradeUrl( submissionId ) }
+							href={ nav.gradeUrl( submissionId ) || undefined }
 							onClick={ followLink( () =>
 								nav.grade( submissionId )
 							) }
