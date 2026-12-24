@@ -500,8 +500,8 @@ class PressPrimer_Assignment_REST_Submissions {
 		$select_fields = 's.id, s.uuid, s.assignment_id, s.user_id, s.status,
 			s.submitted_at, s.graded_at, s.returned_at, s.created_at,
 			s.submission_number, s.score, s.max_points_at_grading, s.passed, s.file_count,
-			s.text_content,
-			a.title AS assignment_title, a.max_points, a.passing_score,
+			s.verdict_key, s.verdict_label, s.text_content,
+			a.title AS assignment_title, a.max_points, a.passing_score, a.grading_type,
 			u.display_name AS student_name, u.user_email AS student_email';
 
 		$limit_params = array_merge( $where_params, $order_args, [ $per_page, $offset ] );
@@ -550,6 +550,9 @@ class PressPrimer_Assignment_REST_Submissions {
 					'score'                 => null !== $row->score ? (float) $row->score : null,
 					'max_points_at_grading' => null !== $row->max_points_at_grading ? (float) $row->max_points_at_grading : null,
 					'passed'                => null !== $row->passed ? (bool) $row->passed : null,
+					'verdict_key'           => $row->verdict_key,
+					'verdict_label'         => $row->verdict_label,
+					'grade_display'         => PressPrimer_Assignment_Content_Utils::format_grade( $row, $row ),
 					'file_count'            => (int) $row->file_count,
 					'has_text'              => ! empty( $row->text_content ),
 					'submitted_at'          => $row->submitted_at,
@@ -567,6 +570,7 @@ class PressPrimer_Assignment_REST_Submissions {
 					'assignment_title'      => $row->assignment_title ?: '',
 					'max_points'            => (float) $row->max_points,
 					'passing_score'         => (float) $row->passing_score,
+					'grading_type'          => $row->grading_type,
 				];
 			},
 			$rows
@@ -646,7 +650,7 @@ class PressPrimer_Assignment_REST_Submissions {
 	/**
 	 * Update submission grading data
 	 *
-	 * Allows setting score, feedback, and status. Uses the
+	 * Allows setting score or result, feedback, and status. Uses the
 	 * grading service for grade operations and return operations.
 	 *
 	 * @since 1.0.0
@@ -676,6 +680,8 @@ class PressPrimer_Assignment_REST_Submissions {
 
 		$new_status         = sanitize_key( $request->get_param( 'status' ) ?? '' );
 		$score              = $request->get_param( 'score' );
+		$verdict            = $request->get_param( 'verdict' );
+		$has_grade          = null !== $score || null !== $verdict;
 		$feedback           = $request->get_param( 'feedback' );
 		$grading_time_delta = absint( $request->get_param( 'grading_time_seconds' ) ?? 0 );
 
@@ -691,14 +697,15 @@ class PressPrimer_Assignment_REST_Submissions {
 		}
 
 		$save_args = [
-			'extras' => $extras,
-			'source' => 'rest',
+			'verdict' => $verdict,
+			'extras'  => $extras,
+			'source'  => 'rest',
 		];
 
 		// Returned work is read-only over REST, as in the grading screen.
 		// (3.0's "Change grade" adds an explicit regrade path.)
 		if ( PressPrimer_Assignment_Submission::STATUS_RETURNED === $submission->status ) {
-			if ( null !== $score || null !== $feedback || $extras || in_array( $new_status, [ 'submitted', 'grading', 'returned' ], true ) ) {
+			if ( $has_grade || null !== $feedback || $extras || in_array( $new_status, [ 'submitted', 'grading', 'returned' ], true ) ) {
 				return new WP_Error(
 					'ppa_submission_returned',
 					__( 'This submission has already been returned to the student, so it can\'t be changed.', 'pressprimer-assignment' ),
@@ -712,26 +719,27 @@ class PressPrimer_Assignment_REST_Submissions {
 		// A teacher opened the submission: submitted → grading, only if it's
 		// still submitted, so a status that changed meanwhile is never
 		// overwritten.
-		if ( 'grading' === $new_status && null === $score && null === $feedback && ! $extras ) {
+		if ( 'grading' === $new_status && ! $has_grade && null === $feedback && ! $extras ) {
 			PressPrimer_Assignment_Grading_Data_Service::start_grading( $submission, get_current_user_id() );
 
 			return rest_ensure_response( [ 'status' => $submission->status ] );
 		}
 
-		// "graded" alone changes nothing: grading needs a score.
-		if ( PressPrimer_Assignment_Submission::STATUS_GRADED === $new_status && null === $score && null === $feedback && ! $extras ) {
+		// "graded" alone changes nothing: grading needs a score or a result.
+		if ( PressPrimer_Assignment_Submission::STATUS_GRADED === $new_status && ! $has_grade && null === $feedback && ! $extras ) {
 			return rest_ensure_response( [ 'status' => $submission->status ] );
 		}
 
-		// Handle grading (score provided).
-		if ( null !== $score ) {
+		// Handle grading (score or result provided). The service refuses the
+		// one that doesn't fit the assignment's grading type.
+		if ( $has_grade ) {
 			// A missing feedback keeps the stored feedback; '' clears it.
 			// REST parameters arrive unslashed; unslashing again would
 			// strip real backslashes.
 			$feedback_text = null !== $feedback ? wp_kses_post( $feedback ) : null;
 
 			$grading_service = new PressPrimer_Assignment_Grading_Service();
-			$result          = $grading_service->grade( $id, floatval( $score ), $feedback_text, $grading_time_delta, $save_args );
+			$result          = $grading_service->grade( $id, null !== $score ? floatval( $score ) : null, $feedback_text, $grading_time_delta, $save_args );
 
 			if ( is_wp_error( $result ) ) {
 				return $this->get_save_error( $result );
@@ -760,8 +768,8 @@ class PressPrimer_Assignment_REST_Submissions {
 			$grading_service = new PressPrimer_Assignment_Grading_Service();
 
 			// Without a grade it can't be returned, so nothing is saved.
-			if ( $extras && PressPrimer_Assignment_Submission::STATUS_GRADED === $submission->status ) {
-				$result = $grading_service->save_feedback( $submission, null, 0, $save_args );
+			if ( ( null !== $feedback || $extras ) && PressPrimer_Assignment_Submission::STATUS_GRADED === $submission->status ) {
+				$result = $grading_service->save_feedback( $submission, $feedback, $grading_time_delta, $save_args );
 
 				if ( is_wp_error( $result ) ) {
 					return $this->get_save_error( $result );

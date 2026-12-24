@@ -37,20 +37,24 @@ class PressPrimer_Assignment_Grading_Service {
 	/**
 	 * Grade a submission
 	 *
-	 * Validates the score, determines pass/fail, updates the
+	 * Validates the score or result, determines pass/fail, updates the
 	 * submission record, and fires appropriate action hooks.
+	 *
+	 * A qualitative assignment takes a result from its scale
+	 * ($args['verdict']) and no score. The other takes a score and no result.
 	 *
 	 * @since 1.0.0
 	 *
 	 * @param int         $submission_id      Submission ID.
-	 * @param float       $score              Score to assign.
+	 * @param float|null  $score              Score to assign, or null on a qualitative assignment.
 	 * @param string|null $feedback           Grader feedback text, or null to keep the stored feedback (3.0).
 	 * @param int         $grading_time_delta Active grading seconds to add (0 to skip).
 	 * @param array       $args               {
 	 *     Optional. Added in 3.0.0.
 	 *
-	 *     @type array  $extras Data add-ons sent with the grade, by key.
-	 *     @type string $source Where the save comes from: 'rest' (default) or 'wrapper'.
+	 *     @type string $verdict Key of a result on the assignment's scale. Required on a qualitative assignment.
+	 *     @type array  $extras  Data add-ons sent with the grade, by key.
+	 *     @type string $source  Where the save comes from: 'rest' (default) or 'wrapper'.
 	 * }
 	 * @return array|WP_Error Result array on success, WP_Error on failure.
 	 */
@@ -75,18 +79,12 @@ class PressPrimer_Assignment_Grading_Service {
 			);
 		}
 
-		// Validate score range (0 to max_points).
-		$score = floatval( $score );
-		if ( $score < 0 || $score > $assignment->max_points ) {
-			return new WP_Error(
-				'pressprimer_assignment_invalid_score',
-				sprintf(
-					/* translators: %s: maximum points value */
-					__( 'Score must be between 0 and %s.', 'pressprimer-assignment' ),
-					number_format_i18n( $assignment->max_points, 2 )
-				)
-			);
+		// The score, or the result picked from the scale.
+		$verdict = $this->validate_grade( $assignment, $score, isset( $args['verdict'] ) ? $args['verdict'] : null );
+		if ( is_wp_error( $verdict ) ) {
+			return $verdict;
 		}
+		$score = $verdict ? null : (float) $score;
 
 		// Sanitize feedback. Null keeps the stored feedback.
 		$feedback = null === $feedback ? null : wp_kses_post( $feedback );
@@ -128,21 +126,24 @@ class PressPrimer_Assignment_Grading_Service {
 			$submission->set_meta( 'late_penalty', null );
 		}
 
-		// Determine pass/fail.
-		$passing_score = floatval( $assignment->passing_score );
-		$passed        = $score >= $passing_score;
+		// Determine pass/fail. A result says itself whether it passes.
+		$passing_score = $verdict ? null : floatval( $assignment->passing_score );
+		$passed        = $verdict ? $verdict['passing'] : $score >= $passing_score;
 
 		/**
 		 * Filter whether a submission is considered passed.
 		 *
 		 * @since 1.0.0
+		 * @since 3.0.0 $score and $passing_score are null for a qualitative grade. Added $verdict.
 		 *
-		 * @param bool  $passed        Whether submission passed.
-		 * @param int   $submission_id The submission ID.
-		 * @param float $score         The score.
-		 * @param float $passing_score The passing threshold.
+		 * @param bool       $passed        Whether submission passed.
+		 * @param int        $submission_id The submission ID.
+		 * @param float|null $score         The score.
+		 * @param float|null $passing_score The passing threshold.
+		 * @param array|null $verdict       The result given on a qualitative assignment ('key', 'label',
+		 *                                  'description', 'passing'), or null when graded with points.
 		 */
-		$passed = apply_filters( 'pressprimer_assignment_passed', $passed, $submission_id, $score, $passing_score );
+		$passed = (bool) apply_filters( 'pressprimer_assignment_passed', $passed, $submission_id, $score, $passing_score, $verdict );
 
 		// Update submission record.
 		$submission->status = PressPrimer_Assignment_Submission::STATUS_GRADED;
@@ -151,7 +152,11 @@ class PressPrimer_Assignment_Grading_Service {
 		// so historical percentages don't shift if an admin later edits
 		// the assignment's max. The Statistics queries divide by this
 		// column (falling back to a.max_points for pre-1.10 rows).
-		$submission->max_points_at_grading = (float) $assignment->max_points;
+		$submission->max_points_at_grading = $verdict ? null : (float) $assignment->max_points;
+		// The label is a snapshot too: renaming the result later doesn't
+		// change grades already given.
+		$submission->verdict_key   = $verdict ? $verdict['key'] : null;
+		$submission->verdict_label = $verdict ? $verdict['label'] : null;
 		if ( null !== $feedback ) {
 			$submission->feedback = $feedback;
 		}
@@ -183,10 +188,11 @@ class PressPrimer_Assignment_Grading_Service {
 		 * Fires after grading a submission.
 		 *
 		 * @since 1.0.0
+		 * @since 3.0.0 $score is null for a qualitative grade.
 		 *
-		 * @param int    $submission_id The submission ID.
-		 * @param float  $score         The score.
-		 * @param string $feedback      The feedback text.
+		 * @param int        $submission_id The submission ID.
+		 * @param float|null $score         The score.
+		 * @param string     $feedback      The feedback text.
 		 */
 		do_action( 'pressprimer_assignment_after_grade', $submission_id, $score, (string) $submission->feedback );
 
@@ -194,9 +200,10 @@ class PressPrimer_Assignment_Grading_Service {
 		 * Fires when a submission is graded.
 		 *
 		 * @since 1.0.0
+		 * @since 3.0.0 $score is null for a qualitative grade.
 		 *
-		 * @param int   $submission_id The submission ID.
-		 * @param float $score         The score awarded.
+		 * @param int        $submission_id The submission ID.
+		 * @param float|null $score         The score awarded.
 		 */
 		do_action( 'pressprimer_assignment_submission_graded', $submission_id, $score );
 
@@ -222,6 +229,7 @@ class PressPrimer_Assignment_Grading_Service {
 				'grader_id'     => $submission->grader_id,
 				'score'         => $score,
 				'passed'        => $passed,
+				'verdict_key'   => $submission->verdict_key,
 				'assignment_id' => $submission->assignment_id,
 			]
 		);
@@ -232,9 +240,10 @@ class PressPrimer_Assignment_Grading_Service {
 			 * Fires when a student passes an assignment.
 			 *
 			 * @since 1.0.0
+			 * @since 3.0.0 $score is null for a qualitative grade.
 			 *
-			 * @param int   $submission_id The submission ID.
-			 * @param float $score         The score.
+			 * @param int        $submission_id The submission ID.
+			 * @param float|null $score         The score.
 			 */
 			do_action( 'pressprimer_assignment_submission_passed', $submission_id, $score );
 		} else {
@@ -242,9 +251,10 @@ class PressPrimer_Assignment_Grading_Service {
 			 * Fires when a student fails an assignment.
 			 *
 			 * @since 1.0.0
+			 * @since 3.0.0 $score is null for a qualitative grade.
 			 *
-			 * @param int   $submission_id The submission ID.
-			 * @param float $score         The score.
+			 * @param int        $submission_id The submission ID.
+			 * @param float|null $score         The score.
 			 */
 			do_action( 'pressprimer_assignment_submission_failed', $submission_id, $score );
 		}
@@ -253,9 +263,74 @@ class PressPrimer_Assignment_Grading_Service {
 			'submission_id' => $submission_id,
 			'score'         => $score,
 			'passed'        => $passed,
+			'verdict_key'   => $submission->verdict_key,
+			'verdict_label' => $submission->verdict_label,
+			'grade_display' => PressPrimer_Assignment_Content_Utils::format_grade( $submission, $assignment ),
 			'grader_id'     => $submission->grader_id,
 			'graded_at'     => $submission->graded_at,
 		];
+	}
+
+	/**
+	 * Check a grade against how its assignment is graded
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Assignment $assignment Assignment.
+	 * @param mixed                             $score      Score, or null.
+	 * @param mixed                             $key        Result key, or null.
+	 * @return array|null|WP_Error The result from the scale, null for a valid score, or an error (status 400).
+	 */
+	private function validate_grade( $assignment, $score, $key ) {
+		if ( ! $assignment->is_qualitative() ) {
+			if ( null !== $key ) {
+				return $this->invalid_grade( 'verdict_not_allowed', __( 'This assignment is graded with points, so it takes a score instead of a result.', 'pressprimer-assignment' ), 'verdict' );
+			}
+
+			// Score range (0 to max_points).
+			if ( null === $score || (float) $score < 0 || (float) $score > $assignment->max_points ) {
+				return $this->invalid_grade(
+					'invalid_score',
+					sprintf(
+						/* translators: %s: maximum points value */
+						__( 'Score must be between 0 and %s.', 'pressprimer-assignment' ),
+						number_format_i18n( $assignment->max_points, 2 )
+					),
+					'score'
+				);
+			}
+
+			return null;
+		}
+
+		if ( null !== $score ) {
+			return $this->invalid_grade( 'score_not_allowed', __( 'This assignment is graded with a result, so it doesn’t take a score.', 'pressprimer-assignment' ), 'score' );
+		}
+
+		$verdict = is_string( $key ) || is_int( $key ) ? $assignment->get_scale_entry( $key ) : null;
+
+		return $verdict ? $verdict : $this->invalid_grade( 'invalid_verdict', __( 'Choose one of this assignment’s results.', 'pressprimer-assignment' ), 'verdict' );
+	}
+
+	/**
+	 * Build the 400 for a grade that doesn't fit its assignment
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $code    Error code, without the prefix.
+	 * @param string $message Message for the grader.
+	 * @param string $field   The field at fault: 'score' or 'verdict'.
+	 * @return WP_Error Error.
+	 */
+	private function invalid_grade( $code, $message, $field ) {
+		return new WP_Error(
+			'pressprimer_assignment_' . $code,
+			$message,
+			[
+				'status' => 400,
+				'field'  => $field,
+			]
+		);
 	}
 
 	/**
@@ -417,8 +492,9 @@ class PressPrimer_Assignment_Grading_Service {
 		}
 
 		// Only the 'penalty' policy deducts points. An 'accept' policy may
-		// store a cutoff in the same config; it never penalizes.
-		if ( 'penalty' !== $assignment->late_policy ) {
+		// store a cutoff in the same config; it never penalizes. And there
+		// are no points to deduct from a result.
+		if ( 'penalty' !== $assignment->late_policy || $assignment->is_qualitative() ) {
 			return null;
 		}
 
@@ -555,6 +631,13 @@ class PressPrimer_Assignment_Grading_Service {
 				'pressprimer_assignment_submission_not_found',
 				__( 'Submission not found.', 'pressprimer-assignment' )
 			);
+		}
+
+		// Its grade is a result, so there must be one. Checked first, because
+		// it says what to do.
+		$assignment = $submission->get_assignment();
+		if ( $assignment && $assignment->is_qualitative() && empty( $submission->verdict_key ) ) {
+			return $this->invalid_grade( 'no_verdict', __( 'Choose a result before returning.', 'pressprimer-assignment' ), 'verdict' );
 		}
 
 		// Verify submission is in a graded state.

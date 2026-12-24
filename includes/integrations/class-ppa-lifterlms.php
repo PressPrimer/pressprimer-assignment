@@ -862,8 +862,8 @@ class PressPrimer_Assignment_LifterLMS {
 	 *
 	 * @since 2.0.0
 	 *
-	 * @param int   $submission_id Submission ID.
-	 * @param float $score         The score achieved.
+	 * @param int        $submission_id Submission ID.
+	 * @param float|null $score         The score achieved, or null for a qualitative grade.
 	 */
 	public function handle_assignment_passed( $submission_id, $score ) {
 		$submission = PressPrimer_Assignment_Submission::get( $submission_id );

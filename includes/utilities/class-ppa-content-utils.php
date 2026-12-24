@@ -54,6 +54,43 @@ class PressPrimer_Assignment_Content_Utils {
 	}
 
 	/**
+	 * Format a submission's grade for display.
+	 *
+	 * The result's label for a qualitative grade ("Competent"), otherwise the
+	 * score out of the maximum it was graded with ("85 / 100").
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param object      $submission Submission, or a row with score, max_points_at_grading, verdict_key and verdict_label.
+	 * @param object|null $assignment Assignment, or a row with max_points. Only used when the submission doesn't
+	 *                                have the maximum it was graded with (graded before 2.1).
+	 * @return string Plain text, not escaped. Empty when there's no grade.
+	 */
+	public static function format_grade( $submission, $assignment = null ) {
+		if ( ! empty( $submission->verdict_key ) ) {
+			return ! empty( $submission->verdict_label ) ? $submission->verdict_label : $submission->verdict_key;
+		}
+
+		if ( ! isset( $submission->score ) ) {
+			return '';
+		}
+
+		$score = self::format_points( $submission->score );
+		$max   = isset( $submission->max_points_at_grading ) ? $submission->max_points_at_grading : null;
+
+		if ( null === $max && isset( $assignment->max_points ) ) {
+			$max = $assignment->max_points;
+		}
+
+		if ( null === $max ) {
+			return $score;
+		}
+
+		/* translators: 1: points earned, 2: maximum points */
+		return sprintf( __( '%1$s / %2$s', 'pressprimer-assignment' ), $score, self::format_points( $max ) );
+	}
+
+	/**
 	 * Strip trailing empty paragraphs from rich text content.
 	 *
 	 * TinyMCE inserts a trailing `<p></p>` (variants: `<p>&nbsp;</p>`,

@@ -880,8 +880,8 @@ class PressPrimer_Assignment_LearnDash {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int   $submission_id The submission ID.
-	 * @param float $score         The score.
+	 * @param int        $submission_id The submission ID.
+	 * @param float|null $score         The score, or null for a qualitative grade.
 	 */
 	public function handle_assignment_passed( $submission_id, $score ) {
 		$submission = PressPrimer_Assignment_Submission::get( $submission_id );
