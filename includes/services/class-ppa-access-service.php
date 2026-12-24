@@ -714,6 +714,70 @@ class PressPrimer_Assignment_Access_Service {
 		 */
 		$conditions = apply_filters( 'pressprimer_assignment_submission_scope_conditions', $conditions, $user_id, $submission_alias );
 
+		return self::join_conditions( $conditions );
+	}
+
+	/**
+	 * Add the parameters add-ons accept to a submission list route's own
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array  $args  The route's own parameters. Add-ons can't replace them.
+	 * @param string $route '/submissions', '/grading-queue', '/grading-queue/count' or '/grading-queue/adjacent'.
+	 * @return array Parameters for register_rest_route().
+	 */
+	public static function add_list_args( array $args, string $route ) {
+		/**
+		 * Filters the add-on parameters a submission list route accepts.
+		 *
+		 * Declare the same ones on every route, so a filter in the grading
+		 * queue also applies to its count and to Prev and Next. Use them in
+		 * pressprimer_assignment_submissions_list_conditions.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param array  $args  Parameter name => definition for register_rest_route(), with a type or sanitize and validate callbacks. Empty to begin with.
+		 * @param string $route '/submissions', '/grading-queue', '/grading-queue/count' or '/grading-queue/adjacent'.
+		 */
+		return $args + (array) apply_filters( 'pressprimer_assignment_submissions_list_args', [], $route );
+	}
+
+	/**
+	 * Get the conditions add-ons' parameters add to a submission list
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param WP_REST_Request $request Request to a route with add_list_args().
+	 * @param int             $user_id The user the list is for.
+	 * @return array [ 'sql' => string, 'args' => array ] for $wpdb->prepare(). '1=1' without any.
+	 */
+	public static function get_list_conditions( $request, int $user_id ) {
+		/**
+		 * Filters the conditions a request's add-on parameters add to a submission list.
+		 *
+		 * Each entry is [ 'sql' => string, 'args' => array ] for
+		 * $wpdb->prepare(); entries are joined with AND, inside what the user
+		 * may see. The submissions table's alias is s, the assignments
+		 * table's a.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param array           $conditions The conditions. Empty to begin with.
+		 * @param WP_REST_Request $request    Request, with the parameters from pressprimer_assignment_submissions_list_args.
+		 * @param int             $user_id    The user the list is for.
+		 */
+		return self::join_conditions( apply_filters( 'pressprimer_assignment_submissions_list_conditions', [], $request, $user_id ) );
+	}
+
+	/**
+	 * Join SQL conditions with AND
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array $conditions Entries of [ 'sql' => string, 'args' => array ]. Others are left out.
+	 * @return array [ 'sql' => string, 'args' => array ]. '1=1' without any.
+	 */
+	private static function join_conditions( $conditions ) {
 		$parts = [];
 		$args  = [];
 

@@ -24,6 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - GET /ppa/v1/grading-queue         List pending submissions
  * - GET /ppa/v1/grading-queue/count   Get pending count (for badge)
  * - GET /ppa/v1/grading-queue/next    Get next submission ID
+ * - GET /ppa/v1/grading-queue/adjacent/{id}  Get the submissions before and after one
  *
  * @since 1.0.0
  */
@@ -62,7 +63,7 @@ class PressPrimer_Assignment_REST_Grading_Queue {
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => [ $this, 'get_queue' ],
 				'permission_callback' => [ $this, 'check_permission' ],
-				'args'                => $this->get_collection_params(),
+				'args'                => PressPrimer_Assignment_Access_Service::add_list_args( $this->get_collection_params(), '/grading-queue' ),
 			]
 		);
 
@@ -74,6 +75,22 @@ class PressPrimer_Assignment_REST_Grading_Queue {
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => [ $this, 'get_count' ],
 				'permission_callback' => [ $this, 'check_permission' ],
+				'args'                => PressPrimer_Assignment_Access_Service::add_list_args( [], '/grading-queue/count' ),
+			]
+		);
+
+		// Prev and Next on the grading screen, with the queue's filters.
+		register_rest_route(
+			self::API_NAMESPACE,
+			'/grading-queue/adjacent/(?P<id>\d+)',
+			[
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => [ $this, 'get_adjacent' ],
+				'permission_callback' => [ $this, 'check_permission' ],
+				'args'                => PressPrimer_Assignment_Access_Service::add_list_args(
+					array_diff_key( $this->get_collection_params(), array_flip( [ 'page', 'per_page', 'orderby' ] ) ),
+					'/grading-queue/adjacent'
+				),
 			]
 		);
 
@@ -148,7 +165,7 @@ class PressPrimer_Assignment_REST_Grading_Queue {
 				'description' => __( 'Filter by submission status.', 'pressprimer-assignment' ),
 				'type'        => 'string',
 				'default'     => '',
-				'enum'        => [ 'submitted', 'grading', '' ],
+				'enum'        => [ 'submitted', 'grading', 'graded', '' ],
 			],
 			'search'        => [
 				'description' => __( 'Search by student name or email.', 'pressprimer-assignment' ),
@@ -179,26 +196,65 @@ class PressPrimer_Assignment_REST_Grading_Queue {
 	 * @return WP_REST_Response Response object.
 	 */
 	public function get_queue( $request ) {
-		$args = [
-			'assignment_id' => absint( $request->get_param( 'assignment_id' ) ) ?: null,
-			'search'        => sanitize_text_field( $request->get_param( 'search' ) ?? '' ),
-			'orderby'       => sanitize_text_field( $request->get_param( 'orderby' ) ?? 'submitted_at' ),
-			'order'         => sanitize_text_field( $request->get_param( 'order' ) ?? 'ASC' ),
-			'per_page'      => absint( $request->get_param( 'per_page' ) ) ?: 50,
-			'page'          => absint( $request->get_param( 'page' ) ) ?: 1,
+		$args = $this->get_filters( $request ) + [
+			'orderby'  => sanitize_text_field( $request->get_param( 'orderby' ) ?? 'submitted_at' ),
+			'per_page' => absint( $request->get_param( 'per_page' ) ) ?: 50,
+			'page'     => absint( $request->get_param( 'page' ) ) ?: 1,
 		];
-
-		// Handle status filter.
-		$status = sanitize_text_field( $request->get_param( 'status' ) ?? '' );
-		if ( ! empty( $status ) ) {
-			$args['status'] = [ $status ];
-		} else {
-			$args['status'] = [ 'submitted', 'grading', 'graded' ];
-		}
 
 		$result = PressPrimer_Assignment_Grading_Queue_Service::get_queue( $args );
 
 		return rest_ensure_response( $result );
+	}
+
+	/**
+	 * Read the queue's filters and order from a request
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param WP_REST_Request $request Full data about the request.
+	 * @return array Arguments for the grading queue service.
+	 */
+	private function get_filters( $request ) {
+		$status = sanitize_text_field( $request->get_param( 'status' ) ?? '' );
+
+		return [
+			'assignment_id' => absint( $request->get_param( 'assignment_id' ) ),
+			'status'        => '' === $status ? [] : [ $status ],
+			'search'        => sanitize_text_field( $request->get_param( 'search' ) ?? '' ),
+			'order'         => sanitize_text_field( $request->get_param( 'order' ) ?? 'ASC' ),
+			'conditions'    => PressPrimer_Assignment_Access_Service::get_list_conditions( $request, get_current_user_id() ),
+		];
+	}
+
+	/**
+	 * Get the submissions before and after one in the queue
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param WP_REST_Request $request Full data about the request.
+	 * @return WP_REST_Response|WP_Error { prev, next, position, total }, or a 404 or 403 error.
+	 */
+	public function get_adjacent( $request ) {
+		$submission = PressPrimer_Assignment_Submission::get( absint( $request->get_param( 'id' ) ) );
+
+		if ( ! $submission ) {
+			return new WP_Error(
+				'pressprimer_assignment_not_found',
+				__( 'Submission not found.', 'pressprimer-assignment' ),
+				[ 'status' => 404 ]
+			);
+		}
+
+		if ( ! PressPrimer_Assignment_Access_Service::can_access_submission( $submission, get_current_user_id() ) ) {
+			return new WP_Error(
+				'pressprimer_assignment_forbidden',
+				__( 'You do not have permission to view this submission.', 'pressprimer-assignment' ),
+				[ 'status' => 403 ]
+			);
+		}
+
+		return rest_ensure_response( PressPrimer_Assignment_Grading_Queue_Service::get_adjacent( $submission, $this->get_filters( $request ) ) );
 	}
 
 	/**
@@ -212,7 +268,9 @@ class PressPrimer_Assignment_REST_Grading_Queue {
 	 * @return WP_REST_Response Response object.
 	 */
 	public function get_count( $request ) {
-		$count = PressPrimer_Assignment_Grading_Queue_Service::get_pending_count();
+		$count = PressPrimer_Assignment_Grading_Queue_Service::get_pending_count(
+			PressPrimer_Assignment_Access_Service::get_list_conditions( $request, get_current_user_id() )
+		);
 
 		return rest_ensure_response(
 			[

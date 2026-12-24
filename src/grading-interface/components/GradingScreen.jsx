@@ -17,7 +17,7 @@ import GradingForm from './GradingForm';
  * @param {number}   props.submissionId        Submission to grade. To show another, mount again.
  * @param {string}   [props.surface]           'admin' or 'dashboard'.
  * @param {Object}   props.nav                 Where the screen goes: queue, grade, detail, editAssignment, back and gradeUrl.
- * @param {Object}   [props.queueContext]      The queue's filters: { assignmentId, status, search, page }.
+ * @param {Object}   [props.queueContext]      The queue's filters: { assignmentId, status, search, order, page, extra }. Without it, Prev and Next stay within the assignment.
  * @param {Object}   [props.data]              The screen's data. Fetched when it's missing.
  * @param {Function} [props.getPopupContainer] Returns the element popups belong in.
  * @param {Object}   [props.theme]             Ant Design's theme.

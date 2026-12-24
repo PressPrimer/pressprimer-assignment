@@ -42,6 +42,7 @@ import {
 	CloseCircleOutlined,
 	SendOutlined,
 } from '@ant-design/icons';
+import { useAdjacent } from '../../grading/useAdjacent';
 import { useGradingContext } from '../../grading/GradingContext';
 import GradingSlots from '../../grading/GradingSlots';
 import { createGradeApi } from '../../grading/gradeApi';
@@ -130,7 +131,18 @@ const GradingForm = ( {
 	onDirtyChange,
 } ) => {
 	const { surface, nav } = useGradingContext();
-	const { assignment, siblings, late_status: lateStatus } = data;
+	const { assignment, late_status: lateStatus } = data;
+	const {
+		prev,
+		next,
+		reload: reloadAdjacent,
+	} = useAdjacent(
+		submissionId,
+		assignment.id,
+		queueContext,
+		// The route doesn't know the queue's filters; the wp-admin page does.
+		surface === 'admin' || ! queueContext ? data.queue : undefined
+	);
 
 	// Premium touchpoints, resolved by the server (empty for non-admins or
 	// when the add-ons are active).
@@ -641,12 +653,26 @@ const GradingForm = ( {
 	 * Save grade and navigate to next submission.
 	 */
 	const saveAndNext = async () => {
-		const saved = await saveGrade( false );
-		if ( saved && siblings.next ) {
-			goToSubmission( siblings.next );
-		} else if ( saved ) {
+		if ( ! ( await saveGrade( false ) ) ) {
+			return;
+		}
+
+		// Again, because someone else may have graded the next one.
+		const result = await reloadAdjacent().catch( () => null );
+		const nextId = result ? result.next : next;
+
+		if ( nextId ) {
+			goToSubmission( nextId );
+		} else if ( result ) {
 			message.info(
 				__( 'No more submissions.', 'pressprimer-assignment' )
+			);
+		} else {
+			message.warning(
+				__(
+					'The grade is saved, but the next submission couldn’t be found. Go back to the queue to continue.',
+					'pressprimer-assignment'
+				)
 			);
 		}
 	};
@@ -705,10 +731,10 @@ const GradingForm = ( {
 
 		if ( key === 'escape' ) {
 			goToQueue();
-		} else if ( key === 'j' && siblings.next ) {
-			goToSubmission( siblings.next );
-		} else if ( key === 'k' && siblings.prev ) {
-			goToSubmission( siblings.prev );
+		} else if ( key === 'j' && next ) {
+			goToSubmission( next );
+		} else if ( key === 'k' && prev ) {
+			goToSubmission( prev );
 		} else if ( ! isReadOnly && /^[0-9]$/.test( key ) ) {
 			// 1-9: 10 to 90 points. 0: the maximum.
 			const quickScore = Number( key ) * 10 || assignment.max_points;
@@ -785,16 +811,16 @@ const GradingForm = ( {
 					) }
 					<Space>
 						<Button
-							disabled={ ! siblings.prev }
-							onClick={ () => goToSubmission( siblings.prev ) }
+							disabled={ ! prev }
+							onClick={ () => goToSubmission( prev ) }
 							icon={ <LeftOutlined /> }
 							size="small"
 						>
 							{ __( 'Prev', 'pressprimer-assignment' ) }
 						</Button>
 						<Button
-							disabled={ ! siblings.next }
-							onClick={ () => goToSubmission( siblings.next ) }
+							disabled={ ! next }
+							onClick={ () => goToSubmission( next ) }
 							size="small"
 						>
 							{ __( 'Next', 'pressprimer-assignment' ) }{ ' ' }

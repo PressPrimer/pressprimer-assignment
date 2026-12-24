@@ -41,6 +41,14 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 	];
 
 	/**
+	 * Stands in for a missing submission date
+	 *
+	 * @since 3.0.0
+	 * @var string
+	 */
+	const NO_DATE = '1000-01-01 00:00:00';
+
+	/**
 	 * Get pending submissions for grading queue
 	 *
 	 * Retrieves submissions with status "submitted" or "grading"
@@ -53,12 +61,13 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 	 *     Query arguments.
 	 *
 	 *     @type int|null $assignment_id Filter by assignment ID.
-	 *     @type array    $status        Status filter. Default ['submitted', 'grading'].
+	 *     @type array    $status        Status filter. Default ['submitted', 'grading', 'graded'].
 	 *     @type string   $search        Search by student name or email.
 	 *     @type string   $orderby       Order by field. Default 'submitted_at'.
 	 *     @type string   $order         Sort direction. Default 'ASC'.
 	 *     @type int      $per_page      Items per page. Default 50.
 	 *     @type int      $page          Page number. Default 1.
+	 *     @type array    $conditions    More conditions, from the access service's get_list_conditions().
 	 * }
 	 * @return array {
 	 *     @type array $items Array of submission objects.
@@ -70,63 +79,25 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 	public static function get_queue( $args = [] ) {
 		global $wpdb;
 
-		$defaults = [
-			'assignment_id' => null,
-			'status'        => [ 'submitted', 'grading', 'graded' ],
-			'search'        => '',
-			'orderby'       => 'submitted_at',
-			'order'         => 'ASC',
-			'per_page'      => 50,
-			'page'          => 1,
-		];
-
-		$args    = wp_parse_args( $args, $defaults );
+		$args    = wp_parse_args(
+			$args,
+			[
+				'orderby'  => 'submitted_at',
+				'order'    => 'ASC',
+				'per_page' => 50,
+				'page'     => 1,
+			]
+		);
 		$user_id = get_current_user_id();
+		$query   = self::build_query( $args );
 
-		$submissions_table = $wpdb->prefix . 'ppa_submissions';
-		$assignments_table = $wpdb->prefix . 'ppa_assignments';
-
-		$assignment_id = ! empty( $args['assignment_id'] ) ? absint( $args['assignment_id'] ) : 0;
-		$latest        = self::get_latest_join( $assignment_id );
-
-		if ( null === $latest ) {
+		if ( null === $query ) {
 			return [
 				'items' => [],
 				'total' => 0,
 				'page'  => 1,
 				'pages' => 0,
 			];
-		}
-
-		// Status filter.
-		$statuses       = (array) $args['status'];
-		$valid_statuses = [ 'submitted', 'grading', 'graded', 'returned' ];
-		$statuses       = array_intersect( $statuses, $valid_statuses );
-
-		if ( empty( $statuses ) ) {
-			$statuses = [ 'submitted', 'grading', 'graded' ];
-		}
-
-		$status_placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
-		$where_sql           = "WHERE s.status IN ({$status_placeholders})";
-		$where_params        = array_values( $statuses );
-		$user_join           = '';
-
-		// Search by student name or email, in SQL so paging and the total
-		// are right. Anonymous submissions never match.
-		$search = isset( $args['search'] ) ? sanitize_text_field( $args['search'] ) : '';
-		if ( '' !== $search ) {
-			$like_term = '%' . $wpdb->esc_like( $search ) . '%';
-			$exclusion = PressPrimer_Assignment_Access_Service::anonymous_search_exclusion( $user_id, 's' );
-			$user_join = "LEFT JOIN {$wpdb->users} u ON u.ID = s.user_id";
-
-			$where_sql   .= ' AND (u.display_name LIKE %s OR u.user_email LIKE %s)';
-			$where_params = array_merge( $where_params, [ $like_term, $like_term ] );
-
-			if ( '' !== $exclusion['sql'] ) {
-				$where_sql   .= ' AND ' . $exclusion['sql'];
-				$where_params = array_merge( $where_params, $exclusion['args'] );
-			}
 		}
 
 		// Pagination.
@@ -141,24 +112,14 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 
 		$is_asc = 'ASC' === strtoupper( $args['order'] );
 
-		// Params follow placeholder order: the latest-submission join first, then the outer WHERE.
-		$count_params = array_merge( $latest['params'], $where_params );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$total = (int) $wpdb->get_var(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (scope + statuses + search).
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$submissions_table} s JOIN {$assignments_table} a ON s.assignment_id = a.id {$latest['sql']} {$user_join} {$where_sql}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, JOIN and WHERE built with placeholders.
-				$count_params
-			)
-		);
+		$total = self::count( $query );
 
 		// Main query with explicit ASC/DESC branches.
 		$select_fields = 's.id, s.uuid, s.assignment_id, s.user_id, s.status,
 			s.submitted_at, s.created_at, s.submission_number,
 			a.title AS assignment_title, a.max_points';
 
-		$limit_params = array_merge( $latest['params'], $where_params, [ $per_page, $offset ] );
+		$limit_params = array_merge( $query['params'], [ $per_page, $offset ] );
 		$orderby_col  = self::$allowed_orderby[ $orderby_key ];
 
 		if ( $is_asc ) {
@@ -166,7 +127,7 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 			$rows = $wpdb->get_results(
 				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (scope + statuses + search + pagination).
 				$wpdb->prepare(
-					"SELECT {$select_fields} FROM {$submissions_table} s JOIN {$assignments_table} a ON s.assignment_id = a.id {$latest['sql']} {$user_join} {$where_sql} ORDER BY {$orderby_col} ASC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist.
+					"SELECT {$select_fields} {$query['sql']} ORDER BY {$orderby_col} ASC, s.id ASC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist.
 					$limit_params
 				)
 			);
@@ -175,7 +136,7 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 			$rows = $wpdb->get_results(
 				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (scope + statuses + search + pagination).
 				$wpdb->prepare(
-					"SELECT {$select_fields} FROM {$submissions_table} s JOIN {$assignments_table} a ON s.assignment_id = a.id {$latest['sql']} {$user_join} {$where_sql} ORDER BY {$orderby_col} DESC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist.
+					"SELECT {$select_fields} {$query['sql']} ORDER BY {$orderby_col} DESC, s.id DESC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, columns from validated whitelist.
 					$limit_params
 				)
 			);
@@ -207,26 +168,181 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 	 * that the current user may open.
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Accepts conditions.
 	 *
+	 * @param array $conditions More conditions, from the access service's get_list_conditions().
 	 * @return int Pending submission count.
 	 */
-	public static function get_pending_count() {
+	public static function get_pending_count( $conditions = [] ) {
+		$query = self::build_query( [ 'conditions' => $conditions ] );
+
+		return null === $query ? 0 : self::count( $query );
+	}
+
+	/**
+	 * Get the submissions before and after one in the grading queue
+	 *
+	 * Neighbours are found by submission date, then ID, which is the queue's
+	 * order. So a submission that has left the queue, because it was just
+	 * returned or no longer matches the filters, still has them. When the
+	 * queue is sorted by something else, this keeps to the date.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission Submission. The caller checks access.
+	 * @param array                             $args       The queue's filters and order, as for get_queue().
+	 * @return array {
+	 *     @type int|null $prev     Submission ID.
+	 *     @type int|null $next     Submission ID.
+	 *     @type int|null $position Its place in the queue, from 1. Null when it isn't in it.
+	 *     @type int      $total    Submissions in the queue.
+	 * }
+	 */
+	public static function get_adjacent( $submission, $args = [] ) {
+		global $wpdb;
+
+		$query = self::build_query( $args );
+
+		if ( null === $query ) {
+			return [
+				'prev'     => null,
+				'next'     => null,
+				'position' => null,
+				'total'    => 0,
+			];
+		}
+
+		$id   = (int) $submission->id;
+		$date = $submission->submitted_at ? $submission->submitted_at : self::NO_DATE;
+
+		// Without a date first, as MySQL sorts them.
+		$before        = '(COALESCE(s.submitted_at, %s) < %s OR (COALESCE(s.submitted_at, %s) = %s AND s.id < %d))';
+		$after         = '(COALESCE(s.submitted_at, %s) > %s OR (COALESCE(s.submitted_at, %s) = %s AND s.id > %d))';
+		$anchor_params = [ self::NO_DATE, $date, self::NO_DATE, $date, $id ];
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The query is built with placeholders, and their number varies.
+		$earlier = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT s.id {$query['sql']} AND {$before} ORDER BY s.submitted_at DESC, s.id DESC LIMIT 1",
+				array_merge( $query['params'], $anchor_params )
+			)
+		);
+		$later   = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT s.id {$query['sql']} AND {$after} ORDER BY s.submitted_at ASC, s.id ASC LIMIT 1",
+				array_merge( $query['params'], $anchor_params )
+			)
+		);
+		$counts  = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS total, COALESCE(SUM({$before}), 0) AS earlier, COALESCE(SUM(s.id = %d), 0) AS present {$query['sql']}",
+				array_merge( $anchor_params, [ $id ], $query['params'] )
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+
+		$earlier  = $earlier ? (int) $earlier : null;
+		$later    = $later ? (int) $later : null;
+		$total    = (int) $counts->total;
+		$position = $counts->present ? (int) $counts->earlier + 1 : null;
+
+		// Newest first: the other way round.
+		if ( 'DESC' === strtoupper( $args['order'] ?? 'ASC' ) ) {
+			return [
+				'prev'     => $later,
+				'next'     => $earlier,
+				'position' => $position ? $total - $position + 1 : null,
+				'total'    => $total,
+			];
+		}
+
+		return [
+			'prev'     => $earlier,
+			'next'     => $later,
+			'position' => $position,
+			'total'    => $total,
+		];
+	}
+
+	/**
+	 * Build the queue's query, without its columns, order and limit
+	 *
+	 * The list, the count and Prev and Next all use it, so they agree.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array $args 'assignment_id', 'status', 'search' and 'conditions', as for get_queue(). All optional.
+	 * @return array|null {
+	 *     Null when the user can't have anything in their queue.
+	 *
+	 *     @type string $sql    FROM, JOIN and WHERE clauses, with placeholders. The aliases are s and a.
+	 *     @type array  $params Values for its placeholders.
+	 * }
+	 */
+	private static function build_query( $args ) {
 		global $wpdb;
 
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
-		$latest            = self::get_latest_join( 0 );
+		$assignments_table = $wpdb->prefix . 'ppa_assignments';
+		$latest            = self::get_latest_join( absint( $args['assignment_id'] ?? 0 ) );
 
 		if ( null === $latest ) {
-			return 0;
+			return null;
 		}
+
+		// Status filter.
+		$statuses = array_values( array_intersect( (array) ( $args['status'] ?? [] ), [ 'submitted', 'grading', 'graded', 'returned' ] ) );
+
+		if ( empty( $statuses ) ) {
+			$statuses = [ 'submitted', 'grading', 'graded' ];
+		}
+
+		$where  = 's.status IN (' . implode( ',', array_fill( 0, count( $statuses ), '%s' ) ) . ')';
+		$params = array_merge( $latest['params'], $statuses );
+		$join   = '';
+
+		// Search by student name or email, in SQL so paging and the total
+		// are right. Anonymous submissions never match.
+		$search = sanitize_text_field( $args['search'] ?? '' );
+		if ( '' !== $search ) {
+			$like_term = '%' . $wpdb->esc_like( $search ) . '%';
+			$exclusion = PressPrimer_Assignment_Access_Service::anonymous_search_exclusion( get_current_user_id(), 's' );
+			$join      = "LEFT JOIN {$wpdb->users} u ON u.ID = s.user_id";
+
+			$where .= ' AND (u.display_name LIKE %s OR u.user_email LIKE %s)';
+			$params = array_merge( $params, [ $like_term, $like_term ] );
+
+			if ( '' !== $exclusion['sql'] ) {
+				$where .= ' AND ' . $exclusion['sql'];
+				$params = array_merge( $params, $exclusion['args'] );
+			}
+		}
+
+		if ( ! empty( $args['conditions']['sql'] ) ) {
+			$where .= ' AND ' . $args['conditions']['sql'];
+			$params = array_merge( $params, $args['conditions']['args'] );
+		}
+
+		return [
+			'sql'    => "FROM {$submissions_table} s JOIN {$assignments_table} a ON s.assignment_id = a.id {$latest['sql']} {$join} WHERE {$where}",
+			'params' => $params,
+		];
+	}
+
+	/**
+	 * Count the submissions in a query
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array $query From build_query().
+	 * @return int Count.
+	 */
+	private static function count( $query ) {
+		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		return (int) $wpdb->get_var(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic (scope + 3 statuses).
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$submissions_table} s {$latest['sql']} WHERE s.status IN (%s, %s, %s)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix, JOIN built with placeholders.
-				array_merge( $latest['params'], [ 'submitted', 'grading', 'graded' ] )
-			)
+			$wpdb->prepare( "SELECT COUNT(*) {$query['sql']}", $query['params'] ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Built with placeholders, and their number varies.
 		);
 	}
 
@@ -446,7 +562,7 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 			$date_value          = ! empty( $row->submitted_at ) ? $row->submitted_at : $row->created_at;
 			$row->formatted_date = $date_value ? wp_date( $date_format, strtotime( $date_value ) ) : '';
 			$row->time_ago       = $date_value
-				? human_time_diff( strtotime( $date_value ), current_time( 'timestamp' ) )
+				? human_time_diff( strtotime( $date_value . ' UTC' ) )
 				: '';
 
 			// Cast numeric fields.

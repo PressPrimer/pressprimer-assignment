@@ -40,12 +40,22 @@ document.addEventListener( 'DOMContentLoaded', () => {
 		const submissionId = parseInt( detailData.submissionId, 10 );
 
 		if ( submissionId > 0 ) {
+			const nav = createGradingAdminNav( detailData.adminUrl );
+
+			// The server's address: an add-on can change where someone grades.
+			if ( detailData.gradeUrl ) {
+				nav.gradeUrl = () => detailData.gradeUrl;
+				nav.grade = () => {
+					window.location.href = detailData.gradeUrl;
+				};
+			}
+
 			createRoot( root ).render(
 				<SubmissionDetail
 					key={ submissionId }
 					submissionId={ submissionId }
 					surface="admin"
-					nav={ createGradingAdminNav( detailData.adminUrl ) }
+					nav={ nav }
 					data={ detailData.submission ? detailData : undefined }
 				/>
 			);

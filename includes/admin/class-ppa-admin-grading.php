@@ -44,10 +44,58 @@ class PressPrimer_Assignment_Admin_Grading {
 	 */
 	public function init() {
 		add_action( 'admin_notices', [ $this, 'admin_notices' ] );
+		add_action( 'current_screen', [ $this, 'redirect_old_grade_links' ], 0 );
 		add_action( 'current_screen', [ $this, 'guard_submission_access' ], 1 );
 		add_filter( 'admin_title', [ $this, 'filter_admin_title' ] );
 		add_action( 'current_screen', [ $this, 'maybe_add_screen_options' ] );
 		add_filter( 'set_screen_option_pressprimer_assignment_grading_per_page', [ $this, 'set_screen_option' ], 10, 3 );
+	}
+
+	/**
+	 * Read the queue's filters from the grading screen's address
+	 *
+	 * The list table's get_queue_query_args() puts them there, and
+	 * readQueueContext() in src/grading/adminNav.js reads them too.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array|null Arguments for the queue service, or null when the screen wasn't opened from the queue.
+	 */
+	private function get_queue_args() {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only filter parameters.
+		if ( ! isset( $_GET['queue_assignment'] ) && ! isset( $_GET['queue_status'] ) && ! isset( $_GET['queue_search'] ) && ! isset( $_GET['queue_order'] ) ) {
+			return null;
+		}
+
+		return [
+			'assignment_id' => isset( $_GET['queue_assignment'] ) ? absint( wp_unslash( $_GET['queue_assignment'] ) ) : 0,
+			'status'        => isset( $_GET['queue_status'] ) ? [ sanitize_key( wp_unslash( $_GET['queue_status'] ) ) ] : [],
+			'search'        => isset( $_GET['queue_search'] ) ? sanitize_text_field( wp_unslash( $_GET['queue_search'] ) ) : '',
+			'order'         => isset( $_GET['queue_order'] ) ? sanitize_key( wp_unslash( $_GET['queue_order'] ) ) : 'ASC',
+		];
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * Send links from before 3.0 to the submission
+	 *
+	 * Emails and Educator 2.x link to submission_id without an action, which
+	 * only showed the queue.
+	 *
+	 * @since 3.0.0
+	 */
+	public function redirect_old_grade_links() {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only routing parameters.
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$id   = isset( $_GET['submission_id'] ) ? absint( wp_unslash( $_GET['submission_id'] ) ) : 0;
+
+		if ( 'pressprimer-assignment-grading' !== $page || ! $id || isset( $_GET['action'] ) ) {
+			return;
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		wp_safe_redirect( pressprimer_assignment_get_grade_url( $id ) );
+		exit;
 	}
 
 	/**
@@ -257,7 +305,7 @@ class PressPrimer_Assignment_Admin_Grading {
 			wp_die( esc_html__( 'Invalid submission.', 'pressprimer-assignment' ) );
 		}
 
-		$data = PressPrimer_Assignment_Grading_Data_Service::grading( $submission_id, get_current_user_id(), 'admin' );
+		$data = PressPrimer_Assignment_Grading_Data_Service::grading( $submission_id, get_current_user_id(), 'admin', $this->get_queue_args() );
 
 		if ( is_wp_error( $data ) ) {
 			wp_die( esc_html( $data->get_error_message() ) );
@@ -559,17 +607,7 @@ class PressPrimer_Assignment_Grading_List_Table extends WP_List_Table {
 		$actions['grade'] = sprintf(
 			'<a href="%s">%s</a>',
 			esc_url(
-				add_query_arg(
-					array_merge(
-						[
-							'page'       => 'pressprimer-assignment-grading',
-							'action'     => 'grade',
-							'submission' => $item->id,
-						],
-						$this->get_queue_query_args()
-					),
-					admin_url( 'admin.php' )
-				)
+				add_query_arg( $this->get_queue_query_args(), pressprimer_assignment_get_grade_url( $item->id ) )
 			),
 			esc_html__( 'Grade', 'pressprimer-assignment' )
 		);
@@ -580,23 +618,28 @@ class PressPrimer_Assignment_Grading_List_Table extends WP_List_Table {
 	/**
 	 * Get the queue's current filters, as the grading screen's address carries them
 	 *
-	 * The screen uses them to come back to the same list.
+	 * The screen uses them for Prev and Next, and to come back to the same list.
 	 *
 	 * @since 3.0.0
 	 *
-	 * @return array Query arguments. Empty without filters.
+	 * @return array Query arguments, URL-encoded. queue_assignment is always there (0 for all of them), which tells the screen it was opened from the queue.
 	 */
 	private function get_queue_query_args() {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only filter parameters.
 		$assignment_id = isset( $_GET['assignment'] ) ? absint( wp_unslash( $_GET['assignment'] ) ) : 0;
 		$status        = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
+		$search        = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
+		$orderby       = isset( $_GET['orderby'] ) ? sanitize_key( wp_unslash( $_GET['orderby'] ) ) : '';
+		$order         = isset( $_GET['order'] ) ? sanitize_key( wp_unslash( $_GET['order'] ) ) : '';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-		return array_filter(
+		return [ 'queue_assignment' => $assignment_id ] + array_filter(
 			[
-				'queue_assignment' => $assignment_id,
-				'queue_status'     => in_array( $status, [ 'submitted', 'grading', 'graded' ], true ) ? $status : '',
-			]
+				'queue_status' => in_array( $status, [ 'submitted', 'grading', 'graded' ], true ) ? $status : '',
+				'queue_search' => rawurlencode( $search ),
+				'queue_order'  => 'desc' === $order && in_array( $orderby, [ '', 'submitted_at' ], true ) ? 'desc' : '',
+			],
+			'strlen'
 		);
 	}
 

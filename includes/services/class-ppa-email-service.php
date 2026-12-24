@@ -243,8 +243,6 @@ class PressPrimer_Assignment_Email_Service {
 			? $settings['email_admin_body']
 			: self::get_default_admin_body();
 
-		$grade_url = admin_url( 'admin.php?page=pressprimer-assignment-grading&submission_id=' . $submission_id );
-
 		$date = wp_date(
 			get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
 			strtotime( $submission->submitted_at . ' UTC' )
@@ -266,7 +264,7 @@ class PressPrimer_Assignment_Email_Service {
 				'{date}'             => $date,
 				'{site_name}'        => get_bloginfo( 'name' ),
 				'{grade_url}'        => self::build_button_html(
-					$grade_url,
+					pressprimer_assignment_get_grade_url( $submission_id, [ 'user_id' => $viewer_id ] ),
 					__( 'Grade This Submission', 'pressprimer-assignment' )
 				),
 			];

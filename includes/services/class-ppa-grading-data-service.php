@@ -50,9 +50,10 @@ class PressPrimer_Assignment_Grading_Data_Service {
 	 * @param int    $submission_id Submission ID.
 	 * @param int    $user_id       Whose permissions apply.
 	 * @param string $surface       'admin' or 'dashboard'.
+	 * @param array  $queue_args    The filters and order of the queue it was opened from, as for the queue service's get_queue(). Null for the assignment's own queue.
 	 * @return array|WP_Error Screen data, or a 404 or 403 error.
 	 */
-	public static function grading( int $submission_id, int $user_id, string $surface = 'dashboard' ) {
+	public static function grading( int $submission_id, int $user_id, string $surface = 'dashboard', $queue_args = null ) {
 		$submission = self::get_accessible_submission( $submission_id, $user_id );
 
 		if ( is_wp_error( $submission ) ) {
@@ -61,7 +62,7 @@ class PressPrimer_Assignment_Grading_Data_Service {
 
 		self::start_grading( $submission, $user_id );
 
-		return self::build( $submission, $user_id, $surface, 'grade' );
+		return self::build( $submission, $user_id, $surface, 'grade', $queue_args ?? [ 'assignment_id' => $submission->assignment_id ] );
 	}
 
 	/**
@@ -208,9 +209,10 @@ class PressPrimer_Assignment_Grading_Data_Service {
 	 * @param int                               $user_id    User ID.
 	 * @param string                            $surface    'admin' or 'dashboard'.
 	 * @param string                            $view       'grade' or 'detail'.
+	 * @param array                             $queue_args The queue's filters, for the grading view.
 	 * @return array Screen data.
 	 */
-	private static function build( $submission, int $user_id, string $surface, string $view ) {
+	private static function build( $submission, int $user_id, string $surface, string $view, array $queue_args = [] ) {
 		$surface = in_array( $surface, self::SURFACES, true ) ? $surface : 'dashboard';
 		$request = new WP_REST_Request( 'GET', '/ppa/v1/submissions/' . (int) $submission->id );
 		$request->set_url_params( [ 'id' => (int) $submission->id ] );
@@ -231,9 +233,17 @@ class PressPrimer_Assignment_Grading_Data_Service {
 		$data['site']         = PressPrimer_Assignment_Editor_Data_Service::get_site_access( $user_id );
 		$data['touchpoints']  = [];
 
+		// For Prev and Next. The queue service works for the current user.
+		if ( 'grade' === $view ) {
+			$data['queue'] = get_current_user_id() === $user_id
+				? PressPrimer_Assignment_Grading_Queue_Service::get_adjacent( $submission, $queue_args )
+				: null;
+		}
+
 		// What the wp-admin pages and 2.x add-ons read.
 		if ( 'admin' === $surface ) {
 			$data['adminUrl'] = admin_url();
+			$data['gradeUrl'] = pressprimer_assignment_get_grade_url( $submission->id, [ 'user_id' => $user_id ] );
 			$data['buildUrl'] = PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/';
 			$data['nonce']    = wp_create_nonce( 'wp_rest' );
 			$data['addons']   = $data['site']['addons'];

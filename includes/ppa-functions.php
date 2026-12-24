@@ -199,3 +199,37 @@ if ( ! function_exists( 'pressprimer_assignment_enqueue_portable_editor' ) ) {
 		PressPrimer_Assignment_Portable_Bundles::enqueue_editor();
 	}
 }
+
+if ( ! function_exists( 'pressprimer_assignment_get_grade_url' ) ) {
+	/**
+	 * Get the address where someone grades a submission.
+	 *
+	 * Doesn't check whether they may.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int   $submission_id Submission ID.
+	 * @param array $args {
+	 *     Optional.
+	 *
+	 *     @type int $user_id Who will follow the link. Default the current user. 0 for someone without an account, such as an extra email recipient.
+	 * }
+	 * @return string URL, not escaped.
+	 */
+	function pressprimer_assignment_get_grade_url( $submission_id, $args = [] ) {
+		$submission_id = absint( $submission_id );
+		$args          = wp_parse_args( $args, [ 'user_id' => get_current_user_id() ] );
+		$url           = admin_url( 'admin.php?page=pressprimer-assignment-grading&action=grade&submission=' . $submission_id );
+
+		/**
+		 * Filters the address where someone grades a submission.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param string $url           URL.
+		 * @param int    $submission_id Submission ID.
+		 * @param array  $args          'user_id': who will follow the link. In an email that isn't the current user.
+		 */
+		return (string) apply_filters( 'pressprimer_assignment_grade_url', $url, $submission_id, $args );
+	}
+}

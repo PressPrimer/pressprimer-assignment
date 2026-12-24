@@ -80,7 +80,7 @@ class PressPrimer_Assignment_REST_Submissions {
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => [ $this, 'get_items' ],
 				'permission_callback' => [ $this, 'check_permission' ],
-				'args'                => $this->get_collection_params(),
+				'args'                => PressPrimer_Assignment_Access_Service::add_list_args( $this->get_collection_params(), '/submissions' ),
 			]
 		);
 
@@ -393,6 +393,11 @@ class PressPrimer_Assignment_REST_Submissions {
 		$where_clauses = [ 's.status != %s', $scope['sql'] ];
 		$where_params  = array_merge( [ 'draft' ], $scope['args'] );
 
+		// What add-ons' own parameters ask for.
+		$conditions      = PressPrimer_Assignment_Access_Service::get_list_conditions( $request, $user_id );
+		$where_clauses[] = $conditions['sql'];
+		$where_params    = array_merge( $where_params, $conditions['args'] );
+
 		if ( $assignment_id > 0 ) {
 			$where_clauses[] = 's.assignment_id = %d';
 			$where_params[]  = $assignment_id;
@@ -552,7 +557,7 @@ class PressPrimer_Assignment_REST_Submissions {
 					'returned_at'           => $row->returned_at,
 					'formatted_date'        => $date_value ? wp_date( $date_format, strtotime( $date_value ) ) : '',
 					'time_ago'              => $date_value
-						? human_time_diff( strtotime( $date_value ), current_time( 'timestamp' ) )
+						? human_time_diff( strtotime( $date_value . ' UTC' ) )
 						: '',
 					'student_name'          => $row->student_name ?: __( 'Unknown', 'pressprimer-assignment' ),
 					'student_email'         => $row->student_email ?: '',
@@ -568,7 +573,7 @@ class PressPrimer_Assignment_REST_Submissions {
 		);
 
 		// Summary stats (calculated from full result set, not just current page).
-		$stats = $this->get_summary_stats( $assignment_id, $user_id );
+		$stats = $this->get_summary_stats( $assignment_id, $user_id, $conditions );
 
 		return rest_ensure_response(
 			[
@@ -992,11 +997,12 @@ class PressPrimer_Assignment_REST_Submissions {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $assignment_id Assignment ID (0 for all).
-	 * @param int $user_id       The user the counts are for.
-	 * @return array Stats array with total, pending, grading, graded, returned counts.
+	 * @param int   $assignment_id Assignment ID (0 for all).
+	 * @param int   $user_id       The user the counts are for.
+	 * @param array $conditions    More conditions, from the access service's get_list_conditions().
+	 * @return array Total, submitted, grading, graded and returned counts, and pass_rate: the percentage of graded work that passed, or null without any.
 	 */
-	private function get_summary_stats( $assignment_id, $user_id ) {
+	private function get_summary_stats( $assignment_id, $user_id, $conditions ) {
 		global $wpdb;
 
 		$table     = $wpdb->prefix . 'ppa_submissions';
@@ -1005,8 +1011,8 @@ class PressPrimer_Assignment_REST_Submissions {
 
 		// Build WHERE with params array.
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$where  = 'WHERE s.status != %s AND ' . $scope['sql'];
-		$params = array_merge( [ 'draft' ], $scope['args'] );
+		$where  = 'WHERE s.status != %s AND ' . $scope['sql'] . ' AND ' . $conditions['sql'];
+		$params = array_merge( [ 'draft' ], $scope['args'], $conditions['args'] );
 
 		if ( $assignment_id > 0 ) {
 			$where   .= ' AND s.assignment_id = %d';
@@ -1017,19 +1023,20 @@ class PressPrimer_Assignment_REST_Submissions {
 		$rows = $wpdb->get_results(
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic.
 			$wpdb->prepare(
-				"SELECT s.status, COUNT(*) AS cnt FROM {$table} s JOIN {$asg_table} a ON s.assignment_id = a.id {$where} GROUP BY s.status", // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				"SELECT s.status, COUNT(*) AS cnt, SUM(COALESCE(s.passed, 0)) AS passed FROM {$table} s JOIN {$asg_table} a ON s.assignment_id = a.id {$where} GROUP BY s.status", // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 				$params
 			)
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
-		$stats = [
+		$stats  = [
 			'total'     => 0,
 			'submitted' => 0,
 			'grading'   => 0,
 			'graded'    => 0,
 			'returned'  => 0,
 		];
+		$passed = 0;
 
 		if ( $rows ) {
 			foreach ( $rows as $row ) {
@@ -1039,8 +1046,15 @@ class PressPrimer_Assignment_REST_Submissions {
 				if ( isset( $stats[ $row->status ] ) ) {
 					$stats[ $row->status ] = $count;
 				}
+
+				if ( in_array( $row->status, [ 'graded', 'returned' ], true ) ) {
+					$passed += (int) $row->passed;
+				}
 			}
 		}
+
+		$finished           = $stats['graded'] + $stats['returned'];
+		$stats['pass_rate'] = $finished ? round( $passed / $finished * 100, 1 ) : null;
 
 		return $stats;
 	}
