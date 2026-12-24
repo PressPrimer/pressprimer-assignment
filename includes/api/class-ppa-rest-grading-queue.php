@@ -204,6 +204,9 @@ class PressPrimer_Assignment_REST_Grading_Queue {
 
 		$result = PressPrimer_Assignment_Grading_Queue_Service::get_queue( $args );
 
+		// For add-ons' filters in the dashboard's queue, which ask for a capability.
+		$result['site'] = PressPrimer_Assignment_Editor_Data_Service::get_site_access( get_current_user_id() );
+
 		return rest_ensure_response( $result );
 	}
 

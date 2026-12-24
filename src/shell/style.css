@@ -519,6 +519,36 @@
 	text-decoration: none;
 }
 
+.ppa-shell .ant-select .ant-select-selection-search-input {
+	line-height: normal;
+}
+
+.ppa-shell .ant-input-clear-icon {
+	border-radius: 0;
+}
+
+/* The days and the time side by side are wider than a phone. */
+@media (max-width: 520px) {
+
+	.ppa-shell .ant-picker-dropdown .ant-picker-datetime-panel {
+		flex-direction: column;
+	}
+
+	.ppa-shell .ant-picker-dropdown .ant-picker-datetime-panel .ant-picker-time-panel {
+		width: 100%;
+		border-inline-start: 0;
+		border-top: 1px solid var(--ppa-border-light, #f0f0f0);
+	}
+
+	.ppa-shell .ant-picker-dropdown .ant-picker-datetime-panel .ant-picker-content {
+		height: 130px;
+	}
+
+	.ppa-shell .ant-picker-dropdown .ant-picker-date-panel .ant-picker-content {
+		height: auto;
+	}
+}
+
 .ppa-shell ul.ant-picker-time-panel-column {
 	margin: 4px 0;
 	padding: 0;
@@ -712,6 +742,11 @@
 	.ppa-shell-nav.is-open {
 		animation: none;
 		transition: none;
+	}
+
+	/* Assignment's themes give everything a tiny transition here. Ant Design measures its popups right after moving them, and would get their old place. */
+	.ppa-shell :is(.ant-select-dropdown, .ant-picker-dropdown, .ant-dropdown, .ant-popover, .ant-tooltip, .ant-cascader-dropdown, .ant-tree-select-dropdown) {
+		transition-property: none !important;
 	}
 }
 

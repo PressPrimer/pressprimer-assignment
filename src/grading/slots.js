@@ -29,6 +29,7 @@ const SLOT_VIEWS = {
 	'grading.feedback.tools': 'grade',
 	'grading.header.actions': 'grade',
 	'detail.sidebar': 'detail',
+	'grading.queue.filters': 'queue',
 };
 
 /**

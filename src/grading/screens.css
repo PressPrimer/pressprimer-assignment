@@ -231,6 +231,73 @@
 	}
 }
 
+/* Queue --------------------------------------------------------------------- */
+
+:where(.ppa-grading-screen) .ppa-queue-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 16px;
+}
+
+:where(.ppa-grading-screen) .ppa-queue-filter {
+	flex: 1 1 200px;
+	min-width: 0;
+	max-width: 300px;
+}
+
+:where(.ppa-grading-screen) .ppa-queue-filter.is-short {
+	flex-basis: 140px;
+	max-width: 180px;
+}
+
+:where(.ppa-grading-screen) .ppa-queue-filter > .ant-select {
+	width: 100%;
+}
+
+/* Wider than the control for long titles, never wider than the screen. In popups, so not in the screen itself. */
+.ppa-shell .ppa-queue-menu {
+	max-width: min(480px, calc(100vw - 32px));
+}
+
+.ppa-shell .ppa-queue-menu .ant-select-item-option-content {
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+/* It takes the focus when the page or the order changes, but it isn't a control. */
+.ppa-grading-screen .ppa-queue-results:focus {
+	outline: none;
+}
+
+/* Long names and titles wrap instead of widening the table. */
+:where(.ppa-grading-screen) .ppa-queue-text {
+	min-width: 100px;
+	max-width: 260px;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+/* A scroll bar that shows without scrolling first. */
+.ppa-grading-screen .ppa-queue-results .ant-table-content::-webkit-scrollbar {
+	height: 10px;
+}
+
+.ppa-grading-screen
+	.ppa-queue-results
+	.ant-table-content::-webkit-scrollbar-thumb {
+	background: var(--ppa-border, #c3c4c7);
+	border-radius: 5px;
+}
+
+@container ppa-grading (max-width: 499.98px) {
+	:where(.ppa-grading-screen) .ppa-queue-filters .ppa-queue-filter {
+		flex-basis: 100%;
+		max-width: none;
+	}
+}
+
 /* On the dashboard ----------------------------------------------------------- */
 
 /* The dashboard already draws a panel around the screen. */

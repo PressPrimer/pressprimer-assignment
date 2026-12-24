@@ -51,7 +51,7 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 	/**
 	 * Get pending submissions for grading queue
 	 *
-	 * Retrieves submissions with status "submitted" or "grading"
+	 * Retrieves submissions with status "submitted", "grading" or "graded"
 	 * across all accessible assignments. Supports filtering by
 	 * assignment, status, and student search.
 	 *
@@ -549,8 +549,6 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 			}
 		}
 
-		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
-
 		foreach ( $rows as $row ) {
 			$uid  = (int) $row->user_id;
 			$user = isset( $users[ $uid ] ) ? $users[ $uid ] : null;
@@ -560,7 +558,7 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 
 			// Use submitted_at if available, fall back to created_at.
 			$date_value          = ! empty( $row->submitted_at ) ? $row->submitted_at : $row->created_at;
-			$row->formatted_date = $date_value ? wp_date( $date_format, strtotime( $date_value ) ) : '';
+			$row->formatted_date = $date_value ? wp_date( 'M j, Y g:i A', strtotime( $date_value . ' UTC' ) ) : ''; // The format graders see everywhere.
 			$row->time_ago       = $date_value
 				? human_time_diff( strtotime( $date_value . ' UTC' ) )
 				: '';
