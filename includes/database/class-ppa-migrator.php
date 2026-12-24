@@ -135,6 +135,9 @@ class PressPrimer_Assignment_Migrator {
 		if ( version_compare( $from_version, '1.11.0', '<' ) ) {
 			self::migrate_to_1_11_0();
 		}
+		if ( version_compare( $from_version, '1.12.0', '<' ) ) {
+			self::migrate_to_1_12_0();
+		}
 	}
 
 	/**
@@ -443,6 +446,44 @@ class PressPrimer_Assignment_Migrator {
 			if ( ! $column_exists ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$wpdb->query( "ALTER TABLE {$assignments_table} ADD COLUMN {$column_name} {$column_def}" );
+			}
+		}
+	}
+
+	/**
+	 * Migration to 1.12.0
+	 *
+	 * Adds the qualitative grading columns (an assignment's grading type and
+	 * result scale, a submission's result) and who graded a submission.
+	 * Existing assignments keep grading with points.
+	 *
+	 * @since 3.0.0
+	 */
+	private static function migrate_to_1_12_0() {
+		global $wpdb;
+
+		$new_columns = [
+			$wpdb->prefix . 'ppa_assignments' => [
+				'grading_type'       => "VARCHAR(20) NOT NULL DEFAULT 'points' AFTER passing_score",
+				'grading_scale_json' => 'TEXT DEFAULT NULL AFTER grading_type',
+			],
+			$wpdb->prefix . 'ppa_submissions' => [
+				'graded_by'     => 'VARCHAR(20) DEFAULT NULL AFTER grader_id',
+				'verdict_key'   => 'VARCHAR(64) DEFAULT NULL AFTER passed',
+				'verdict_label' => 'VARCHAR(100) DEFAULT NULL AFTER verdict_key',
+			],
+		];
+
+		foreach ( $new_columns as $table => $columns ) {
+			foreach ( $columns as $column_name => $column_def ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange
+				$column_exists = $wpdb->get_var(
+					$wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, $column_name )
+				);
+				if ( ! $column_exists ) {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$wpdb->query( "ALTER TABLE {$table} ADD COLUMN {$column_name} {$column_def}" );
+				}
 			}
 		}
 	}

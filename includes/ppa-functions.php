@@ -249,3 +249,21 @@ if ( ! function_exists( 'pressprimer_assignment_get_grade_url' ) ) {
 		return (string) apply_filters( 'pressprimer_assignment_grade_url', $url, $submission_id, $args );
 	}
 }
+
+if ( ! function_exists( 'pressprimer_assignment_get_grading_scale' ) ) {
+	/**
+	 * Get the results a qualitative assignment is graded with.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Assignment|int $assignment Assignment or its ID.
+	 * @return array[] Results in display order: 'key', 'label', 'description' and 'passing' (bool). Empty when it's graded with points or doesn't exist.
+	 */
+	function pressprimer_assignment_get_grading_scale( $assignment ) {
+		if ( ! $assignment instanceof PressPrimer_Assignment_Assignment ) {
+			$assignment = PressPrimer_Assignment_Assignment::get( absint( $assignment ) );
+		}
+
+		return $assignment ? $assignment->get_grading_scale() : [];
+	}
+}

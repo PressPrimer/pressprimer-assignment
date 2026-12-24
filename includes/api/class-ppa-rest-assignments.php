@@ -495,11 +495,7 @@ class PressPrimer_Assignment_REST_Assignments {
 		$assignment_id = PressPrimer_Assignment_Assignment::create( $data );
 
 		if ( is_wp_error( $assignment_id ) ) {
-			return new WP_Error(
-				$assignment_id->get_error_code(),
-				$assignment_id->get_error_message(),
-				[ 'status' => 400 ]
-			);
+			return $this->with_status( $assignment_id );
 		}
 
 		$assignment = PressPrimer_Assignment_Assignment::get( $assignment_id );
@@ -599,11 +595,7 @@ class PressPrimer_Assignment_REST_Assignments {
 		$result = $assignment->save();
 
 		if ( is_wp_error( $result ) ) {
-			return new WP_Error(
-				$result->get_error_code(),
-				$result->get_error_message(),
-				[ 'status' => 400 ]
-			);
+			return $this->with_status( $result );
 		}
 
 		// Handle category assignment (validated above). Categories the user
@@ -998,6 +990,28 @@ class PressPrimer_Assignment_REST_Assignments {
 			}
 		}
 
+		// Grading type and result scale (3.0). The model checks them together
+		// with the late policy and the grades already given.
+		if ( null !== $request->get_param( 'grading_type' ) ) {
+			$data['grading_type'] = $request->get_param( 'grading_type' );
+		}
+
+		if ( $request->has_param( 'grading_scale' ) ) {
+			$scale = $request->get_param( 'grading_scale' );
+
+			if ( null !== $scale ) {
+				$scale = PressPrimer_Assignment_Grading_Scale::validate( $scale );
+
+				if ( is_wp_error( $scale ) ) {
+					return $scale;
+				}
+
+				$scale = wp_json_encode( $scale );
+			}
+
+			$data['grading_scale_json'] = $scale;
+		}
+
 		// Allowed file types: a list (or a JSON list) of supported extensions.
 		if ( null !== $request->get_param( 'allowed_file_types' ) ) {
 			$file_types = $request->get_param( 'allowed_file_types' );
@@ -1028,6 +1042,20 @@ class PressPrimer_Assignment_REST_Assignments {
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Give a model's error a status, 400 unless it has one
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param WP_Error $error Error.
+	 * @return WP_Error The same error.
+	 */
+	private function with_status( $error ) {
+		$error->add_data( (array) $error->get_error_data() + [ 'status' => 400 ] );
+
+		return $error;
 	}
 
 	/**
@@ -1303,6 +1331,9 @@ class PressPrimer_Assignment_REST_Assignments {
 			'grading_guidelines'    => $assignment->grading_guidelines,
 			'max_points'            => (float) $assignment->max_points,
 			'passing_score'         => (float) $assignment->passing_score,
+			'grading_type'          => $assignment->grading_type,
+			// Results in display order, empty for points.
+			'grading_scale'         => $assignment->get_grading_scale(),
 			'allow_resubmission'    => (int) $assignment->allow_resubmission,
 			'max_resubmissions'     => (int) $assignment->max_resubmissions,
 			// Decoded to an array — the raw property is the JSON string

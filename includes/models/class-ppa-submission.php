@@ -161,6 +161,16 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 	public $grader_id = null;
 
 	/**
+	 * What graded it
+	 *
+	 * Null when ungraded, or graded before 3.0 (by a teacher).
+	 *
+	 * @since 3.0.0
+	 * @var string|null teacher|ai
+	 */
+	public $graded_by = null;
+
+	/**
 	 * Active grading time in seconds
 	 *
 	 * Cumulative time the grader spent actively grading this submission.
@@ -206,6 +216,24 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 	 * @var int|null
 	 */
 	public $passed = null;
+
+	/**
+	 * Key of the result it was given, on a qualitative assignment
+	 *
+	 * @since 3.0.0
+	 * @var string|null
+	 */
+	public $verdict_key = null;
+
+	/**
+	 * Label of that result when it was given
+	 *
+	 * A snapshot, so renaming the result later doesn't change grades already given.
+	 *
+	 * @since 3.0.0
+	 * @var string|null
+	 */
+	public $verdict_label = null;
 
 	/**
 	 * Cached file count
@@ -295,11 +323,14 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 			'graded_at',
 			'returned_at',
 			'grader_id',
+			'graded_by',
 			'grading_time_seconds',
 			'score',
 			'max_points_at_grading',
 			'feedback',
 			'passed',
+			'verdict_key',
+			'verdict_label',
 			'file_count',
 			'total_file_size',
 			'meta_json',

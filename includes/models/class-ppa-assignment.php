@@ -81,6 +81,28 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 	public $passing_score = 60.00;
 
 	/**
+	 * How it's graded
+	 *
+	 * With 'qualitative', the teacher picks a result from the scale, and
+	 * max_points and passing_score keep their values but mean nothing.
+	 *
+	 * @since 3.0.0
+	 * @var string points|qualitative
+	 */
+	public $grading_type = 'points';
+
+	/**
+	 * Results to choose from (JSON), null when graded with points
+	 *
+	 * Shape: [{"key":"competent","label":"Competent","description":"","passing":true},…]
+	 * Read it with get_grading_scale(). Always rebuilt from validated fields.
+	 *
+	 * @since 3.0.0
+	 * @var string|null
+	 */
+	public $grading_scale_json = null;
+
+	/**
 	 * Whether resubmission is allowed
 	 *
 	 * @since 1.0.0
@@ -291,6 +313,8 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 			'grading_guidelines',
 			'max_points',
 			'passing_score',
+			'grading_type',
+			'grading_scale_json',
 			'allow_resubmission',
 			'max_resubmissions',
 			'allowed_file_types',
@@ -326,6 +350,16 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 		if ( is_wp_error( $validation ) ) {
 			return $validation;
 		}
+
+		$grading = self::prepare_grading(
+			isset( $data['grading_type'] ) ? $data['grading_type'] : 'points',
+			isset( $data['grading_scale_json'] ) ? $data['grading_scale_json'] : null,
+			isset( $data['late_policy'] ) ? $data['late_policy'] : 'accept'
+		);
+		if ( is_wp_error( $grading ) ) {
+			return $grading;
+		}
+		$data = array_merge( $data, $grading );
 
 		// Generate UUID if not provided.
 		if ( empty( $data['uuid'] ) ) {
@@ -385,6 +419,11 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 			return $validation;
 		}
 
+		$grading = $this->check_grading_change();
+		if ( is_wp_error( $grading ) ) {
+			return $grading;
+		}
+
 		$result = parent::save();
 
 		// Fire action hook for addons when something was written.
@@ -402,6 +441,214 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Check a grading type with its scale and late policy, and rebuild the scale
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param mixed  $type        Grading type.
+	 * @param mixed  $scale_json  Scale as JSON, or null.
+	 * @param string $late_policy Late policy.
+	 * @return array|WP_Error 'grading_type' and 'grading_scale_json' to store, or a WP_Error (status 400).
+	 */
+	private static function prepare_grading( $type, $scale_json, $late_policy ) {
+		if ( ! in_array( $type, PressPrimer_Assignment_Grading_Scale::TYPES, true ) ) {
+			return new WP_Error(
+				'pressprimer_assignment_invalid_grading_type',
+				__( 'Invalid grading type. Must be points or qualitative.', 'pressprimer-assignment' ),
+				[
+					'status' => 400,
+					'field'  => 'grading_type',
+				]
+			);
+		}
+
+		$has_scale = null !== $scale_json && '' !== $scale_json;
+
+		if ( 'points' === $type ) {
+			if ( $has_scale ) {
+				return new WP_Error(
+					'pressprimer_assignment_invalid_grading_scale',
+					__( 'Only a qualitative assignment has a result scale.', 'pressprimer-assignment' ),
+					[
+						'status' => 400,
+						'field'  => 'grading_scale',
+					]
+				);
+			}
+
+			return [
+				'grading_type'       => $type,
+				'grading_scale_json' => null,
+			];
+		}
+
+		$scale = PressPrimer_Assignment_Grading_Scale::validate( $has_scale ? json_decode( (string) $scale_json, true ) : null );
+
+		if ( is_wp_error( $scale ) ) {
+			return $scale;
+		}
+
+		if ( 'penalty' === $late_policy ) {
+			return new WP_Error(
+				'pressprimer_assignment_penalty_needs_points',
+				__( 'Late penalties need points. Choose Accept or Reject late submissions.', 'pressprimer-assignment' ),
+				[
+					'status' => 400,
+					'field'  => 'late_policy',
+				]
+			);
+		}
+
+		return [
+			'grading_type'       => $type,
+			'grading_scale_json' => wp_json_encode( $scale ),
+		];
+	}
+
+	/**
+	 * Check a change to how this assignment is graded, before it's saved
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return true|WP_Error True, or a WP_Error with a status (400 or 409).
+	 */
+	private function check_grading_change() {
+		$changed = array_intersect( [ 'grading_type', 'grading_scale_json', 'late_policy' ], $this->get_changed_fields() );
+
+		if ( ! $changed ) {
+			return true;
+		}
+
+		// Back to points: the old scale goes.
+		if ( 'points' === $this->grading_type && ! in_array( 'grading_scale_json', $changed, true ) ) {
+			$this->grading_scale_json = null;
+		}
+
+		$grading = self::prepare_grading( $this->grading_type, $this->grading_scale_json, $this->late_policy );
+
+		if ( is_wp_error( $grading ) ) {
+			return $grading;
+		}
+
+		$this->grading_scale_json = $grading['grading_scale_json'];
+
+		return $this->check_grading_locks();
+	}
+
+	/**
+	 * Refuse changes that would contradict grades already given
+	 *
+	 * The type can't change once a submission is graded. A result that was
+	 * given can't be removed, or start or stop passing. Its label can change.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return true|WP_Error True, or a WP_Error (status 409).
+	 */
+	private function check_grading_locks() {
+		global $wpdb;
+
+		// What's stored now, not what this request loaded.
+		$stored = self::get( $this->id );
+
+		if ( ! $stored ) {
+			return true;
+		}
+
+		$table = $wpdb->prefix . 'ppa_submissions';
+
+		if ( $stored->grading_type !== $this->grading_type ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$graded = (int) $wpdb->get_var(
+				$wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE assignment_id = %d AND status IN ('graded', 'returned')", $table, $this->id )
+			);
+
+			return 0 === $graded ? true : new WP_Error(
+				'pressprimer_assignment_grading_type_locked',
+				sprintf(
+					/* translators: %s: number of submissions */
+					_n(
+						'This assignment has %s graded submission, so its grading type can’t change.',
+						'This assignment has %s graded submissions, so its grading type can’t change.',
+						$graded,
+						'pressprimer-assignment'
+					),
+					number_format_i18n( $graded )
+				),
+				[
+					'status' => 409,
+					'field'  => 'grading_type',
+					'count'  => $graded,
+				]
+			);
+		}
+
+		if ( ! $this->is_qualitative() ) {
+			return true;
+		}
+
+		foreach ( $stored->get_verdict_counts() as $key => $count ) {
+			$before = $stored->get_scale_entry( $key );
+			$after  = $this->get_scale_entry( $key );
+
+			if ( ! $before || ( $after && $after['passing'] === $before['passing'] ) ) {
+				continue;
+			}
+
+			$message = $after
+				/* translators: 1: result, such as "Competent", 2: number of submissions */
+				? _n(
+					'“%1$s” was given to %2$s submission, so whether it counts as passing can’t change.',
+					'“%1$s” was given to %2$s submissions, so whether it counts as passing can’t change.',
+					$count,
+					'pressprimer-assignment'
+				)
+				/* translators: 1: result, such as "Competent", 2: number of submissions */
+				: _n(
+					'“%1$s” was given to %2$s submission, so it can’t be removed.',
+					'“%1$s” was given to %2$s submissions, so it can’t be removed.',
+					$count,
+					'pressprimer-assignment'
+				);
+
+			return new WP_Error(
+				'pressprimer_assignment_result_in_use',
+				sprintf( $message, $before['label'], number_format_i18n( $count ) ),
+				[
+					'status' => 409,
+					'field'  => 'grading_scale',
+					'key'    => $before['key'],
+					'count'  => $count,
+				]
+			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Count the submissions each result was given to
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return int[] Counts by result key.
+	 */
+	public function get_verdict_counts() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT verdict_key, COUNT(*) AS total FROM %i WHERE assignment_id = %d AND verdict_key IS NOT NULL GROUP BY verdict_key',
+				$wpdb->prefix . 'ppa_submissions',
+				$this->id
+			)
+		);
+
+		return array_map( 'intval', wp_list_pluck( (array) $rows, 'total', 'verdict_key' ) );
 	}
 
 	/**
@@ -581,6 +828,48 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 		}
 
 		return $types;
+	}
+
+	/**
+	 * Check whether it's graded with a result instead of points
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return bool True when it is.
+	 */
+	public function is_qualitative() {
+		return 'qualitative' === $this->grading_type;
+	}
+
+	/**
+	 * Get the results it can be graded with, in display order
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array[] Results with key, label, description and passing. Empty when it's graded with points.
+	 */
+	public function get_grading_scale() {
+		$scale = $this->is_qualitative() ? json_decode( (string) $this->grading_scale_json, true ) : null;
+
+		return is_array( $scale ) ? $scale : [];
+	}
+
+	/**
+	 * Get a result from the scale
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $key Result key.
+	 * @return array|null Result with key, label, description and passing, or null.
+	 */
+	public function get_scale_entry( $key ) {
+		foreach ( $this->get_grading_scale() as $entry ) {
+			if ( (string) $key === $entry['key'] ) {
+				return $entry;
+			}
+		}
+
+		return null;
 	}
 
 	/**
