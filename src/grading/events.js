@@ -23,3 +23,11 @@ export const emitGradeSaved = ( detail ) => {
 		} );
 	}
 };
+
+/**
+ * Announce a deleted submission.
+ *
+ * @param {{submissionId: number, surface: string}} detail Event detail.
+ */
+export const emitSubmissionDeleted = ( detail ) =>
+	emit( 'ppa-submission-deleted', detail );

@@ -80,6 +80,7 @@ const RichTextEditor = forwardRef(
 		// Initialize the editor once after mount.
 		useEffect( () => {
 			let timeoutId;
+			let isStarted = false;
 			const giveUpAt = Date.now() + MAX_WAIT;
 
 			const initEditor = () => {
@@ -100,6 +101,7 @@ const RichTextEditor = forwardRef(
 					// No prior instance to remove — first init.
 				}
 
+				isStarted = true;
 				try {
 					window.wp.editor.initialize( editorId, {
 						tinymce: {
@@ -123,6 +125,10 @@ const RichTextEditor = forwardRef(
 							default_link_target: '_blank',
 							target_list: false,
 							init_instance_callback: ( editor ) => {
+								// Gone before it was ready.
+								if ( ! editorRef.current ) {
+									return;
+								}
 								editorInstanceRef.current = editor;
 								setIsInitialized( true );
 
@@ -158,7 +164,8 @@ const RichTextEditor = forwardRef(
 
 			return () => {
 				clearTimeout( timeoutId );
-				if ( editorInstanceRef.current ) {
+				// Also when it's still starting.
+				if ( isStarted ) {
 					try {
 						window.wp.editor.remove( editorId );
 					} catch ( e ) {

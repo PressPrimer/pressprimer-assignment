@@ -1,0 +1,301 @@
+/**
+ * Grading screen and submission details, in wp-admin and on the dashboard
+ *
+ * The layout follows the screen's width, not the window's. The dashboard's
+ * theme sets the variables; without them the colors are wp-admin's.
+ *
+ * @package PressPrimer_Assignment
+ * @since 3.0.0
+ */
+
+.ppa-grading-screen {
+	container: ppa-grading / inline-size;
+}
+
+:where(.ppa-grading-screen) [hidden] {
+	display: none;
+}
+
+/* Header ------------------------------------------------------------------ */
+
+:where(.ppa-grading-screen) .ppa-grading-header {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px 16px;
+	padding: 12px 0;
+	margin-bottom: 16px;
+	border-bottom: 1px solid var(--ppa-border, #c3c4c7);
+}
+
+:where(.ppa-grading-screen) .ppa-detail-header {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px 16px;
+	margin-bottom: 16px;
+}
+
+:where(.ppa-grading-screen)
+	:is(
+		.ppa-grading-header-left,
+		.ppa-grading-header-center,
+		.ppa-grading-header-right
+	) {
+	display: flex;
+	align-items: center;
+}
+
+:where(.ppa-grading-screen) .ppa-grading-header-center {
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 4px 12px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+:where(.ppa-grading-screen) .ppa-grading-header-right {
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+/* The title on a row of its own, above the buttons. */
+@container ppa-grading (max-width: 799.98px) {
+	:where(.ppa-grading-screen)
+		:is(.ppa-grading-header-center, .ppa-detail-title) {
+		order: -1;
+		flex: 0 0 100%;
+		justify-content: flex-start;
+	}
+}
+
+/* Prev and Next point the way people read. */
+.ppa-grading-screen :is(.anticon-left, .anticon-right):dir(rtl) svg {
+	transform: scaleX(-1);
+}
+
+/* Document and grading panels --------------------------------------------- */
+
+:where(.ppa-grading-screen) .ppa-grading-main {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
+}
+
+:where(.ppa-grading-screen) .ppa-grading-panel:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+:where(.ppa-grading-screen) .ppa-grading-panel-body {
+	flex: 1 1 auto;
+}
+
+:where(.ppa-grading-screen) .ppa-grading-document-card {
+	height: 100%;
+	overflow: hidden;
+}
+
+:where(.ppa-grading-screen) .ppa-grading-document-card .ant-card-body {
+	padding: 0;
+	height: 100%;
+}
+
+:where(.ppa-grading-screen) .ppa-grading-panel .ppa-shell-section-title {
+	margin-bottom: var(--ppa-space-sm, 8px);
+}
+
+@container ppa-grading (min-width: 1000px) {
+	:where(.ppa-grading-screen) .ppa-grading-document-card {
+		min-height: calc(100vh - 200px);
+	}
+
+	/* Both open: side by side, 14 to 10. */
+	:where(.ppa-grading-screen) .ppa-grading-main.is-split {
+		grid-template-columns: calc((100% + 16px) * 14 / 24 - 16px) minmax(
+				0,
+				1fr
+			);
+		min-height: calc(100vh - 180px);
+	}
+
+	:where(.ppa-grading-screen) .is-split .ppa-grading-form-card {
+		position: sticky;
+		top: calc(var(--ppa-sticky-top, 0px) + 14px);
+		max-height: calc(100vh - var(--ppa-sticky-top, 0px) - 48px);
+		overflow-y: auto;
+	}
+}
+
+/* Grading form ------------------------------------------------------------- */
+
+:where(.ppa-grading-screen) .ppa-quick-scores {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0;
+}
+
+/* Ant Design's own rules for a primary button's states count as four classes,
+   and the dashboard's as five. */
+.ppa-grading-screen
+	.ppa-grading-submit
+	.ppa-btn-return.ant-btn-primary:not(:disabled) {
+	background: var(--ppa-success, #00a32a);
+	border-color: var(--ppa-success, #00a32a);
+}
+
+.ppa-grading-screen
+	.ppa-grading-submit
+	.ppa-btn-return.ant-btn-primary:not(:disabled):is(:hover, :active) {
+	background: var(--ppa-success-hover, #008a20);
+	border-color: var(--ppa-success-hover, #008a20);
+}
+
+.ppa-grading-screen .ppa-btn-return.ant-btn-primary:disabled {
+	background-color: #f0f0f0;
+	border-color: #d9d9d9;
+	color: rgba(0, 0, 0, 0.25);
+}
+
+/* What the teacher wrote for this assignment. */
+:where(.ppa-grading-screen) .ppa-grading-reference {
+	padding: 12px 16px;
+	overflow-x: auto;
+	background: var(--ppa-background-gray, #f6f7f7);
+	border-radius: 4px;
+	line-height: 1.6;
+}
+
+:where(.ppa-grading-screen) .ppa-student-notes-text.ant-typography {
+	margin-top: 4px;
+	margin-bottom: 0;
+	padding: 8px 12px;
+	background: var(--ppa-background-gray, #f6f7f7);
+	border-radius: 4px;
+	white-space: pre-wrap;
+}
+
+:where(.ppa-grading-screen) .ppa-shortcuts-help {
+	border-top: 1px solid var(--ppa-border-light, #f0f0f0);
+	padding-top: 12px;
+}
+
+:where(.ppa-grading-screen) .ppa-returned-notice {
+	text-align: center;
+	padding: 8px 0;
+}
+
+:where(.ppa-grading-screen) .ppa-returned-notice .ant-tag {
+	max-width: 100%;
+	white-space: normal;
+}
+
+:where(.ppa-grading-screen) .ppa-pass-preview .ant-tag {
+	font-size: 13px;
+	padding: 4px 12px;
+}
+
+/* Add-on panels ------------------------------------------------------------ */
+
+:where(.ppa-grading-screen) .ppa-grading-document-slots .ppa-grading-slot {
+	padding: 0 16px 16px;
+}
+
+:where(.ppa-grading-screen) .ppa-feedback-section .ppa-grading-slot {
+	margin-bottom: 8px;
+}
+
+/* Submission details -------------------------------------------------------- */
+
+/* Each label and its value on a row of their own. */
+@container ppa-grading (max-width: 699.98px) {
+	.ppa-grading-screen .ant-descriptions .ant-descriptions-view tr {
+		display: grid;
+		grid-template-columns: minmax(90px, 140px) minmax(0, 1fr);
+	}
+
+	.ppa-grading-screen .ant-descriptions .ant-descriptions-view :is(th, td) {
+		border-bottom: 1px solid var(--ppa-border-light, rgba(5, 5, 5, 0.06));
+		overflow-wrap: anywhere;
+	}
+
+	.ppa-grading-screen
+		.ant-descriptions
+		.ant-descriptions-view
+		tr:last-child
+		> :is(th, td):nth-last-child(-n + 2) {
+		border-bottom: 0;
+	}
+}
+
+/* On the dashboard ----------------------------------------------------------- */
+
+/* The dashboard already draws a panel around the screen. */
+.ppa-shell .ppa-grading-screen .ppa-grading-header {
+	padding-top: 0;
+}
+
+.ppa-shell .ppa-grading-screen .ant-card {
+	box-shadow: none;
+}
+
+/* Themes and browsers space these differently. */
+.ppa-shell .ppa-student-info h5.ant-typography {
+	margin-top: 0;
+}
+
+.ppa-shell
+	.ppa-grading-screen
+	:is(.ppa-feedback-rendered, .ppa-grading-reference)
+	> :first-child {
+	margin-top: 0;
+}
+
+.ppa-shell
+	.ppa-grading-screen
+	:is(.ppa-feedback-rendered, .ppa-grading-reference)
+	> :last-child {
+	margin-bottom: 0;
+}
+
+/* A long word or a wide table in what someone wrote. */
+.ppa-shell
+	.ppa-grading-screen
+	:is(
+		.ppa-feedback-rendered,
+		.ppa-grading-reference,
+		.ppa-student-notes-text
+	) {
+	overflow-wrap: anywhere;
+}
+
+@container ppa-grading (max-width: 499.98px) {
+	.ppa-shell
+		.ppa-grading-screen
+		:is(
+			.ant-card-head,
+			.ppa-grading-form-card > .ant-card-body,
+			.ant-card-body:not([style])
+		) {
+		padding-inline: var(--ppa-space-md);
+	}
+}
+
+@media print {
+	.ppa-grading-screen .ppa-grading-main.is-split {
+		display: block;
+	}
+
+	.ppa-grading-screen .ppa-grading-form-card {
+		position: static;
+		max-height: none;
+		overflow: visible;
+	}
+
+	.ppa-grading-screen :is(.ppa-shortcuts-help, .ppa-quick-scores) {
+		display: none;
+	}
+}

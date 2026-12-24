@@ -12,6 +12,7 @@
  */
 
 import { createRoot } from '@wordpress/element';
+import { addQueryArgs } from '@wordpress/url';
 import { message } from 'antd';
 import { createGradingAdminNav } from '../grading/adminNav';
 import { getGradingRegistry } from '../grading/slots';
@@ -57,6 +58,16 @@ document.addEventListener( 'DOMContentLoaded', () => {
 					surface="admin"
 					nav={ nav }
 					data={ detailData.submission ? detailData : undefined }
+					onDeleted={ () => {
+						// The list says that it's deleted.
+						window.location.href = addQueryArgs(
+							`${ detailData.adminUrl }admin.php`,
+							{
+								page: 'pressprimer-assignment-submissions',
+								deleted: 1,
+							}
+						);
+					} }
 				/>
 			);
 		}

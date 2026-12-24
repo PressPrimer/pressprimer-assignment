@@ -348,7 +348,7 @@ class PressPrimer_Assignment_Admin_Grading {
 		wp_enqueue_style(
 			'ppa-grading',
 			PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/css/grading.css',
-			[ 'ppa-admin' ],
+			[],
 			PRESSPRIMER_ASSIGNMENT_VERSION
 		);
 

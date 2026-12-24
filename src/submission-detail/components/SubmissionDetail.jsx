@@ -9,8 +9,9 @@
  * @since 1.0.0
  */
 
-import { useState, useCallback, useMemo } from '@wordpress/element';
+import { useState, useEffect, useMemo, useRef } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
+import apiFetch from '@wordpress/api-fetch';
 import {
 	Card,
 	Descriptions,
@@ -22,6 +23,7 @@ import {
 	Typography,
 	Tooltip,
 	Modal,
+	message,
 } from 'antd';
 import {
 	LeftOutlined,
@@ -29,9 +31,11 @@ import {
 	CheckCircleOutlined,
 	CloseCircleOutlined,
 	EditOutlined,
+	FormOutlined,
 	DeleteOutlined,
 	ExclamationCircleOutlined,
 } from '@ant-design/icons';
+import { emitSubmissionDeleted } from '../../grading/events';
 import { followLink } from '../../grading/followLink';
 import { useGradingContext } from '../../grading/GradingContext';
 import GradingSlots from '../../grading/GradingSlots';
@@ -40,6 +44,8 @@ import { useSlotHost } from '../../grading/slots';
 import { STATUS_CONFIG } from '../../grading/status';
 import SubmissionDocuments from '../../grading/SubmissionDocuments';
 import SubmissionLoader from '../../grading/SubmissionLoader';
+import { getErrorMessage } from '../../shared/utils/errorMessage';
+import '../../grading/screens.css';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -48,13 +54,15 @@ const noop = () => {};
 /**
  * The loaded submission
  *
- * @param {Object} props              Component props.
- * @param {number} props.submissionId Submission ID.
- * @param {Object} props.data         The screen's data.
+ * @param {Object}   props              Component props.
+ * @param {number}   props.submissionId Submission ID.
+ * @param {Object}   props.data         The screen's data.
+ * @param {Function} [props.onDeleted]  Called with { submissionId } after it's deleted. Without it, nav.back() is.
  */
-const Detail = ( { submissionId, data } ) => {
-	const { nav } = useGradingContext();
-	const { submission, assignment, siblings, adminUrl, deleteNonce } = data;
+const Detail = ( { submissionId, data, onDeleted } ) => {
+	const { surface, nav } = useGradingContext();
+	const { submission, assignment, siblings, canDelete } = data;
+	const [ modal, modalHolder ] = Modal.useModal();
 	const [ files, setFiles ] = useState( data.files );
 	const slotHost = useSlotHost(
 		useMemo( () => createReadOnlyGrade( submission ), [ submission ] ),
@@ -63,11 +71,57 @@ const Detail = ( { submissionId, data } ) => {
 	const editAssignmentUrl =
 		assignment && nav.editAssignmentUrl?.( assignment.id );
 
-	/**
-	 * Handle delete submission.
-	 */
-	const handleDelete = useCallback( () => {
-		Modal.confirm( {
+	const isShown = useRef( true );
+	useEffect( () => {
+		isShown.current = true;
+		return () => {
+			isShown.current = false;
+		};
+	}, [] );
+
+	const deleteSubmission = async () => {
+		try {
+			await apiFetch( {
+				path: `/ppa/v1/submissions/${ submissionId }`,
+				method: 'DELETE',
+			} );
+		} catch ( error ) {
+			// Someone else may have deleted it already.
+			if ( 404 !== error?.data?.status ) {
+				message.error(
+					getErrorMessage(
+						error || {},
+						__(
+							'Failed to delete the submission.',
+							'pressprimer-assignment'
+						)
+					)
+				);
+				return;
+			}
+		}
+
+		emitSubmissionDeleted( { submissionId, surface } );
+
+		// wp-admin's list has its own message.
+		if ( 'admin' !== surface ) {
+			message.success(
+				__( 'Submission deleted.', 'pressprimer-assignment' )
+			);
+		}
+
+		// Not when the user has gone somewhere else meanwhile.
+		if ( isShown.current ) {
+			if ( onDeleted ) {
+				onDeleted( { submissionId } );
+			} else {
+				nav.back();
+			}
+		}
+	};
+
+	const confirmDelete = () =>
+		modal.confirm( {
 			title: __( 'Delete this submission?', 'pressprimer-assignment' ),
 			icon: <ExclamationCircleOutlined />,
 			content: __(
@@ -77,24 +131,15 @@ const Detail = ( { submissionId, data } ) => {
 			okText: __( 'Delete', 'pressprimer-assignment' ),
 			okType: 'danger',
 			cancelText: __( 'Cancel', 'pressprimer-assignment' ),
-			onOk() {
-				window.location.href =
-					adminUrl +
-					'admin.php?page=pressprimer-assignment-submissions&action=delete&submission=' +
-					submissionId +
-					'&_wpnonce=' +
-					deleteNonce;
-			},
+			onOk: deleteSubmission,
 		} );
-	}, [ submissionId, adminUrl, deleteNonce ] );
 
 	const statusConfig = STATUS_CONFIG[ submission.status ] || {
 		label: submission.status,
 		color: 'default',
 	};
-	const canDelete =
-		deleteNonce &&
-		[ 'draft', 'submitted', 'grading' ].includes( submission.status );
+	const hasActions =
+		'returned' !== submission.status || editAssignmentUrl || canDelete;
 	const score = submission.score;
 	const feedback = submission.feedback || '';
 	// Prefer the max_points snapshot from grade time so historical
@@ -119,16 +164,10 @@ const Detail = ( { submissionId, data } ) => {
 			: null;
 
 	return (
-		<div className="ppa-submission-detail">
+		<div className="ppa-grading-screen ppa-submission-detail">
+			{ modalHolder }
 			{ /* Header */ }
-			<div
-				style={ {
-					display: 'flex',
-					justifyContent: 'space-between',
-					alignItems: 'center',
-					marginBottom: 16,
-				} }
-			>
+			<div className="ppa-detail-header">
 				<Button onClick={ () => nav.back() }>
 					{ __(
 						'\u2190 Back to Submissions',
@@ -137,6 +176,7 @@ const Detail = ( { submissionId, data } ) => {
 				</Button>
 
 				<div
+					className="ppa-detail-title"
 					style={ {
 						display: 'flex',
 						alignItems: 'center',
@@ -437,43 +477,66 @@ const Detail = ( { submissionId, data } ) => {
 			</div>
 
 			{ /* Actions */ }
-			<Card title={ __( 'Actions', 'pressprimer-assignment' ) }>
-				<Space>
-					<Tooltip
-						title={ __(
-							'Open in the full grading interface with keyboard shortcuts and workflow tools',
-							'pressprimer-assignment'
+			{ hasActions && (
+				<Card title={ __( 'Actions', 'pressprimer-assignment' ) }>
+					<Space wrap>
+						{ /* A returned grade can't be changed. */ }
+						{ 'returned' !== submission.status && (
+							<Tooltip
+								title={ __(
+									'Open in the full grading interface with keyboard shortcuts and workflow tools',
+									'pressprimer-assignment'
+								) }
+							>
+								<Button
+									type="primary"
+									icon={ <EditOutlined /> }
+									href={
+										nav.gradeUrl( submissionId ) ||
+										undefined
+									}
+									onClick={ followLink( () =>
+										nav.grade( submissionId )
+									) }
+								>
+									{ __(
+										'Open in Grading Interface',
+										'pressprimer-assignment'
+									) }
+								</Button>
+							</Tooltip>
 						) }
-					>
-						<Button
-							type="primary"
-							icon={ <EditOutlined /> }
-							href={ nav.gradeUrl( submissionId ) || undefined }
-							onClick={ followLink( () =>
-								nav.grade( submissionId )
-							) }
-						>
-							{ __(
-								'Open in Grading Interface',
-								'pressprimer-assignment'
-							) }
-						</Button>
-					</Tooltip>
 
-					{ canDelete && (
-						<Button
-							danger
-							icon={ <DeleteOutlined /> }
-							onClick={ handleDelete }
-						>
-							{ __(
-								'Delete Submission',
-								'pressprimer-assignment'
-							) }
-						</Button>
-					) }
-				</Space>
-			</Card>
+						{ editAssignmentUrl && (
+							<Button
+								icon={ <FormOutlined /> }
+								href={ editAssignmentUrl }
+								onClick={ followLink( () =>
+									nav.editAssignment( assignment.id )
+								) }
+							>
+								{ __(
+									'Edit Assignment',
+									'pressprimer-assignment'
+								) }
+							</Button>
+						) }
+
+						{ canDelete && (
+							<Button
+								danger
+								icon={ <DeleteOutlined /> }
+								onClick={ confirmDelete }
+							>
+								{ __(
+									'Delete Submission',
+									'pressprimer-assignment'
+								) }
+							</Button>
+						) }
+					</Space>
+				</Card>
+			) }
 		</div>
 	);
 };
@@ -488,6 +551,7 @@ const Detail = ( { submissionId, data } ) => {
  * @param {Object}   [props.data]              The screen's data. Fetched when it's missing.
  * @param {Function} [props.getPopupContainer] Returns the element popups belong in.
  * @param {Object}   [props.theme]             Ant Design's theme.
+ * @param {Function} [props.onDeleted]         Called with { submissionId } after it's deleted. Without it, nav.back() is.
  * @param {Function} [props.onError]           Called with { status, code } when the submission can't be loaded.
  */
 const SubmissionDetail = ( {
@@ -497,6 +561,7 @@ const SubmissionDetail = ( {
 	data,
 	getPopupContainer,
 	theme,
+	onDeleted,
 	onError,
 } ) => (
 	<SubmissionLoader
@@ -510,7 +575,11 @@ const SubmissionDetail = ( {
 		onError={ onError }
 	>
 		{ ( loaded ) => (
-			<Detail submissionId={ submissionId } data={ loaded } />
+			<Detail
+				submissionId={ submissionId }
+				data={ loaded }
+				onDeleted={ onDeleted }
+			/>
 		) }
 	</SubmissionLoader>
 );

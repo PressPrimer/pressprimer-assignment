@@ -352,9 +352,6 @@ class PressPrimer_Assignment_Admin_Submissions {
 			);
 		}
 
-		// The Delete button still goes through the submissions list.
-		$data['deleteNonce'] = wp_create_nonce( 'delete-submission_' . $data['submissionId'] );
-
 		PressPrimer_Assignment_Grading_Data_Service::print_data( 'ppa-submission-detail', 'pressprimerAssignmentSubmissionDetailData', $data );
 	}
 

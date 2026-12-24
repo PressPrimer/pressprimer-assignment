@@ -353,6 +353,32 @@
 	line-height: 1.8;
 }
 
+.ppa-document-panel .ppa-text-content-body h2 {
+	margin: 0.8em 0 0.4em;
+	font-size: 20px;
+}
+
+.ppa-document-panel .ppa-text-content-body h3 {
+	margin: 0.8em 0 0.4em;
+	font-size: 17px;
+}
+
+.ppa-document-panel .ppa-text-content-body :is(h4, h5, h6) {
+	margin: 0.8em 0 0.4em;
+	font-size: 14px;
+}
+
+/* Some themes leave no space between paragraphs. */
+.ppa-document-panel .ppa-text-content-body p {
+	margin: 1em 0;
+}
+
+.ppa-document-panel
+	.ppa-text-content-body
+	:is(p, li, blockquote, td, th, ol, ul) {
+	font-size: 14px;
+}
+
 .ppa-document-panel .ppa-viewer-page :is(img, svg) {
 	max-width: 100%;
 	height: auto;

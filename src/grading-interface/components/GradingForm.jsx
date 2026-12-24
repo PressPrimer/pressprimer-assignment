@@ -20,8 +20,6 @@ import {
 import { __, _n, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import {
-	Row,
-	Col,
 	Card,
 	InputNumber,
 	Button,
@@ -42,23 +40,30 @@ import {
 	CheckCircleOutlined,
 	CloseCircleOutlined,
 	SendOutlined,
+	ExpandOutlined,
+	CompressOutlined,
 } from '@ant-design/icons';
 import { useAdjacent } from '../../grading/useAdjacent';
 import { useGradingContext } from '../../grading/GradingContext';
 import { emitGradeSaved } from '../../grading/events';
+import GradingPanel from '../../grading/GradingPanel';
 import GradingSlots from '../../grading/GradingSlots';
 import { createGradeApi } from '../../grading/gradeApi';
 import { getGradePreview, getRawScore } from '../../grading/gradePreview';
+import { useGradingLayout } from '../../grading/layout';
 import { getLegacyPanels } from '../../grading/legacyAddons';
 import { useHasSlot, useSlotHost } from '../../grading/slots';
+import { STATUS_CONFIG } from '../../grading/status';
 import SubmissionDocuments from '../../grading/SubmissionDocuments';
 import { isField, useShortcuts } from '../../grading/useShortcuts';
+import { useStickyTop } from '../../grading/useStickyTop';
 import { PanelBoundary } from '../../shared/components/PanelBoundary';
 import RichTextEditor from '../../shared/components/RichTextEditor';
 import UpsellPrompt from '../../shared/components/UpsellPrompt';
 import { useDirtyTracker } from '../../shared/utils/dirty';
 import { getErrorMessage } from '../../shared/utils/errorMessage';
 import { useRefState } from '../../shared/utils/useRefState';
+import '../../grading/screens.css';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -176,6 +181,9 @@ const GradingForm = ( {
 	const [ hasChanges, setHasChanges ] = useState( false );
 	const [ modal, modalHolder ] = Modal.useModal();
 	const rootRef = useRef( null );
+	const isDashboard = 'dashboard' === surface;
+	const layout = useGradingLayout( isDashboard );
+	useStickyTop( rootRef, surface );
 
 	// Form state. grade() applies the late penalty on every save, so the
 	// field takes the score before it.
@@ -743,7 +751,8 @@ const GradingForm = ( {
 			goToSubmission( next );
 		} else if ( key === 'k' && prev ) {
 			goToSubmission( prev );
-		} else if ( ! isReadOnly && /^[0-9]$/.test( key ) ) {
+		} else if ( ! isReadOnly && layout.grading && /^[0-9]$/.test( key ) ) {
+			// Not while the score is out of sight.
 			// 1-9: 10 to 90 points. 0: the maximum.
 			const quickScore = Number( key ) * 10 || assignment.max_points;
 
@@ -782,7 +791,10 @@ const GradingForm = ( {
 	}
 
 	return (
-		<div className="ppa-grading-interface" ref={ rootRef }>
+		<div
+			className="ppa-grading-screen ppa-grading-interface"
+			ref={ rootRef }
+		>
 			{ modalHolder }
 			{ /* Header */ }
 			<div className="ppa-grading-header">
@@ -802,6 +814,19 @@ const GradingForm = ( {
 					>
 						{ assignment.title }
 					</Title>
+					{ layout.focus && (
+						<Text type="secondary">
+							{ submission.student_name }
+						</Text>
+					) }
+					{ isDashboard && STATUS_CONFIG[ submission.status ] && (
+						<Tag
+							color={ STATUS_CONFIG[ submission.status ].color }
+							style={ { margin: 0 } }
+						>
+							{ STATUS_CONFIG[ submission.status ].label }
+						</Tag>
+					) }
 					<GradingSlots
 						id="grading.header.actions"
 						{ ...slotProps }
@@ -817,7 +842,28 @@ const GradingForm = ( {
 							) }
 						</Text>
 					) }
-					<Space>
+					<Space wrap>
+						<Button
+							onClick={ layout.toggleFocus }
+							icon={
+								layout.focus ? (
+									<CompressOutlined />
+								) : (
+									<ExpandOutlined />
+								)
+							}
+							size="small"
+						>
+							{ layout.focus
+								? __(
+										'Show grading panel',
+										'pressprimer-assignment'
+								  )
+								: __(
+										'Focus on document',
+										'pressprimer-assignment'
+								  ) }
+						</Button>
 						<Button
 							disabled={ ! prev }
 							onClick={ () => goToSubmission( prev ) }
@@ -839,9 +885,18 @@ const GradingForm = ( {
 			</div>
 
 			{ /* Main Content - Split Panel */ }
-			<Row gutter={ 16 } className="ppa-grading-main">
+			<div
+				className={ `ppa-grading-main${
+					layout.document && layout.grading ? ' is-split' : ''
+				}` }
+			>
 				{ /* Document Panel (left) */ }
-				<Col span={ 14 }>
+				<GradingPanel
+					name="document"
+					title={ __( 'Submission', 'pressprimer-assignment' ) }
+					isCollapsible={ isDashboard }
+					layout={ layout }
+				>
 					{ /* Auto-cleanup notice — files were pruned and nothing replaced them. */ }
 					{ submission.cleanup_attachments_pruned_count > 0 &&
 						files.length === 0 &&
@@ -924,22 +979,26 @@ const GradingForm = ( {
 								</div>
 							) }
 					</Card>
-				</Col>
+				</GradingPanel>
 
 				{ /* Grading Panel (right) */ }
-				<Col span={ 10 }>
+				<GradingPanel
+					name="grading"
+					title={ __( 'Grading', 'pressprimer-assignment' ) }
+					isCollapsible={ isDashboard }
+					layout={ layout }
+				>
 					<Card className="ppa-grading-form-card">
 						{ /* Student Info */ }
 						<div className="ppa-student-info">
 							<Title level={ 5 } style={ { marginBottom: 4 } }>
-								{ surface === 'dashboard' &&
-									data.student.avatar_url && (
-										<Avatar
-											src={ data.student.avatar_url }
-											alt=""
-											style={ { marginInlineEnd: 8 } }
-										/>
-									) }
+								{ isDashboard && data.student.avatar_url && (
+									<Avatar
+										src={ data.student.avatar_url }
+										alt=""
+										style={ { marginInlineEnd: 8 } }
+									/>
+								) }
 								{ submission.student_name }
 							</Title>
 							<Text type="secondary">
@@ -985,16 +1044,7 @@ const GradingForm = ( {
 											'pressprimer-assignment'
 										) }
 									</Text>
-									<Paragraph
-										style={ {
-											marginTop: 4,
-											marginBottom: 0,
-											padding: '8px 12px',
-											background: '#f6f7f7',
-											borderRadius: 4,
-											whiteSpace: 'pre-wrap',
-										} }
-									>
+									<Paragraph className="ppa-student-notes-text">
 										{ submission.student_notes }
 									</Paragraph>
 								</div>
@@ -1015,12 +1065,7 @@ const GradingForm = ( {
 							</Text>
 							{ assignment.instructions ? (
 								<div
-									style={ {
-										padding: '12px 16px',
-										background: '#f6f7f7',
-										borderRadius: 4,
-										lineHeight: 1.6,
-									} }
+									className="ppa-grading-reference"
 									dangerouslySetInnerHTML={ {
 										__html: assignment.instructions,
 									} }
@@ -1058,12 +1103,7 @@ const GradingForm = ( {
 									</Text>
 									{ assignment.grading_guidelines ? (
 										<div
-											style={ {
-												padding: '12px 16px',
-												background: '#f6f7f7',
-												borderRadius: 4,
-												lineHeight: 1.6,
-											} }
+											className="ppa-grading-reference"
 											dangerouslySetInnerHTML={ {
 												__html: assignment.grading_guidelines,
 											} }
@@ -1215,7 +1255,7 @@ const GradingForm = ( {
 							>
 								{ __( 'Score', 'pressprimer-assignment' ) }
 							</label>
-							<Space align="center">
+							<Space align="center" wrap>
 								<InputNumber
 									id="ppa-score-input"
 									value={ score }
@@ -1474,7 +1514,7 @@ const GradingForm = ( {
 						{ /* Bottom Actions */ }
 						{ ! isReadOnly ? (
 							<div className="ppa-grading-submit">
-								<Space>
+								<Space wrap>
 									<Button
 										type="primary"
 										icon={ <SaveOutlined /> }
@@ -1544,8 +1584,8 @@ const GradingForm = ( {
 							</Text>
 						</div>
 					</Card>
-				</Col>
-			</Row>
+				</GradingPanel>
+			</div>
 		</div>
 	);
 };

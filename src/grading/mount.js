@@ -41,6 +41,7 @@ const VIEWS = {
  * @param {string}   [options.surface]       Default 'dashboard'.
  * @param {Object}   [options.nav]           Where the screens go: queue, grade, detail, editAssignment, back, gradeUrl and editAssignmentUrl.
  * @param {Function} [options.onSaved]       Called with { submissionId, status, response } after a grade is saved.
+ * @param {Function} [options.onDeleted]     Called with { submissionId } after 'detail' deletes its submission. Without it, nav.back() is.
  * @param {Function} [options.onError]       Called with { status, code } when the screen can't be opened. It then shows nothing.
  * @param {Function} [options.onDirtyChange] Called with true or false when unsaved changes appear or go.
  * @return {Function} Removes the screen.

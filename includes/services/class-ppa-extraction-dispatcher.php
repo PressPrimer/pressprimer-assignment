@@ -312,7 +312,8 @@ class PressPrimer_Assignment_Extraction_Dispatcher {
 		if ( ! isset( $types[ $extension ] ) ) {
 			return new WP_Error(
 				'pressprimer_assignment_unsupported_type',
-				__( 'This file type does not support text extraction.', 'pressprimer-assignment' )
+				__( 'Text can’t be extracted from this file type.', 'pressprimer-assignment' ),
+				[ 'status' => 422 ]
 			);
 		}
 
