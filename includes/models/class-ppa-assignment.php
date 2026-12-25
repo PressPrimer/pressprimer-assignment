@@ -549,8 +549,6 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 	 * @return true|WP_Error True, or a WP_Error (status 409).
 	 */
 	private function check_grading_locks() {
-		global $wpdb;
-
 		// What's stored now, not what this request loaded.
 		$stored = self::get( $this->id );
 
@@ -558,13 +556,8 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 			return true;
 		}
 
-		$table = $wpdb->prefix . 'ppa_submissions';
-
 		if ( $stored->grading_type !== $this->grading_type ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$graded = (int) $wpdb->get_var(
-				$wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE assignment_id = %d AND status IN ('graded', 'returned')", $table, $this->id )
-			);
+			$graded = $this->count_graded_submissions();
 
 			return 0 === $graded ? true : new WP_Error(
 				'pressprimer_assignment_grading_type_locked',
@@ -627,6 +620,26 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Count the graded and returned submissions, which lock the grading type
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return int Count.
+	 */
+	public function count_graded_submissions() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i WHERE assignment_id = %d AND status IN ('graded', 'returned')",
+				$wpdb->prefix . 'ppa_submissions',
+				$this->id
+			)
+		);
 	}
 
 	/**

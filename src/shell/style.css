@@ -416,7 +416,7 @@
 /* Ant Design's rules count as one class, so themes' rules for bare fields,
    buttons, links and tables outrank them. These restore its own values. */
 
-.ppa-shell input.ant-input {
+.ppa-shell :is(input, textarea).ant-input {
 	height: auto;
 	min-height: 0;
 	margin: 0;
@@ -427,17 +427,17 @@
 	box-shadow: none;
 }
 
-.ppa-shell input.ant-input:not(:disabled) {
+.ppa-shell :is(input, textarea).ant-input:not(:disabled) {
 	color: var(--ppa-text);
 }
 
-.ppa-shell input.ant-input.ant-input-lg {
+.ppa-shell :is(input, textarea).ant-input.ant-input-lg {
 	padding: 7px 11px;
 	font-size: 16px;
 	line-height: 1.5;
 }
 
-.ppa-shell input.ant-input.ant-input-sm {
+.ppa-shell :is(input, textarea).ant-input.ant-input-sm {
 	padding: 0 7px;
 }
 
@@ -463,11 +463,11 @@
 	color: inherit;
 }
 
-.ppa-shell input.ant-input-outlined:not(.ant-input-status-error, :hover, :focus) {
+.ppa-shell :is(input, textarea).ant-input-outlined:not(.ant-input-status-error, :hover, :focus) {
 	border-color: var(--ppa-border);
 }
 
-.ppa-shell input.ant-input-outlined:not(.ant-input-status-error):focus {
+.ppa-shell :is(input, textarea).ant-input-outlined:not(.ant-input-status-error):focus {
 	border-color: var(--ppa-primary);
 }
 
@@ -512,6 +512,10 @@
 
 .ppa-shell .ant-switch.ant-switch-checked:not(:disabled, :hover):focus {
 	background: var(--ppa-primary);
+}
+
+.ppa-shell .ant-switch:focus:not(:focus-visible) {
+	outline: none;
 }
 
 .ppa-shell a.ant-picker-now-btn {

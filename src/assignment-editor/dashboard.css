@@ -46,6 +46,11 @@
 	max-width: 100%;
 }
 
+/* Rules for disabled fields would show the radio buttons it hides. */
+.ppa-shell .ppa-grading-type input.ant-segmented-item-input:disabled {
+	opacity: 0;
+}
+
 @container ppa-editor (max-width: 699.98px) {
 	/* Side-by-side fields stack. */
 	.ppa-shell .ppa-assignment-editor-container .ant-row > .ant-col {

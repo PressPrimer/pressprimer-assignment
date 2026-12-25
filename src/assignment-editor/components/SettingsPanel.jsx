@@ -40,9 +40,12 @@ import {
 	getLegacySettingsPanels,
 } from '../legacyAddons';
 import { hasSlot, useVisibleSlots } from '../slots';
+import { isQualitativeType } from '../gradingScale';
 import AddonPanel from './AddonPanel';
 import EditorSlot from './EditorSlot';
+import GradingTypeField from './GradingTypeField';
 import RubricCheckbox from './RubricCheckbox';
+import ScaleEditor from './ScaleEditor';
 
 const { Title } = Typography;
 
@@ -89,7 +92,12 @@ const SettingsPanel = ( {
 	const allowResubmission = Form.useWatch( 'allow_resubmission', form );
 
 	// Watch rubric_enabled to toggle between grading guidelines and rubric editor.
-	const rubricEnabled = Form.useWatch( 'rubric_enabled', form );
+	// Educator 2.x's rubrics are in points.
+	const isQualitative = isQualitativeType(
+		Form.useWatch( 'grading_type', { form, preserve: true } )
+	);
+	const isRubricChecked = Form.useWatch( 'rubric_enabled', form );
+	const rubricEnabled = isRubricChecked && ! isQualitative;
 
 	return (
 		<Space direction="vertical" size="large" style={ { width: '100%' } }>
@@ -356,145 +364,153 @@ const SettingsPanel = ( {
 				}
 				style={ { marginBottom: 24 } }
 			>
-				<Row gutter={ 16 }>
-					<Col span={ 12 }>
-						<Form.Item
-							label={
-								<Space>
-									<TrophyOutlined />
-									<span>
-										{ __(
-											'Maximum Points',
-											'pressprimer-assignment'
-										) }
-									</span>
-									<Tooltip
-										title={
-											rubricEnabled
-												? __(
-														'Automatically set from rubric criteria totals',
-														'pressprimer-assignment'
-												  )
-												: __(
-														'The maximum number of points for this assignment',
-														'pressprimer-assignment'
-												  )
-										}
-									>
-										<QuestionCircleOutlined
-											style={ {
-												fontSize: 12,
-												color: '#8c8c8c',
-											} }
-										/>
-									</Tooltip>
-								</Space>
-							}
-							name="max_points"
-							hidden={ fieldStates.max_points.hidden }
-							extra={
-								rubricEnabled
-									? __(
-											'Synced to rubric total.',
-											'pressprimer-assignment'
-									  )
-									: fieldStates.max_points.help
-							}
-						>
-							<InputNumber
-								min={ 0.01 }
-								max={ 100000 }
-								step={ 1 }
-								style={ { width: 150 } }
-								size="small"
-								disabled={
-									!! rubricEnabled ||
-									fieldStates.max_points.disabled
+				<GradingTypeField isQualitative={ isQualitative } />
+
+				{ isQualitative ? (
+					<ScaleEditor />
+				) : (
+					<Row gutter={ 16 }>
+						<Col span={ 12 }>
+							<Form.Item
+								label={
+									<Space>
+										<TrophyOutlined />
+										<span>
+											{ __(
+												'Maximum Points',
+												'pressprimer-assignment'
+											) }
+										</span>
+										<Tooltip
+											title={
+												rubricEnabled
+													? __(
+															'Automatically set from rubric criteria totals',
+															'pressprimer-assignment'
+													  )
+													: __(
+															'The maximum number of points for this assignment',
+															'pressprimer-assignment'
+													  )
+											}
+										>
+											<QuestionCircleOutlined
+												style={ {
+													fontSize: 12,
+													color: '#8c8c8c',
+												} }
+											/>
+										</Tooltip>
+									</Space>
 								}
-								addonAfter={ __(
-									'pts',
-									'pressprimer-assignment'
-								) }
-							/>
-						</Form.Item>
-					</Col>
-					<Col span={ 12 }>
-						<Form.Item
-							label={
-								<Space>
-									<span>
-										{ __(
-											'Passing Score',
-											'pressprimer-assignment'
-										) }
-									</span>
-									<Tooltip
-										title={ __(
-											'Minimum points needed to pass',
-											'pressprimer-assignment'
-										) }
-									>
-										<QuestionCircleOutlined
-											style={ {
-												fontSize: 12,
-												color: '#8c8c8c',
-											} }
-										/>
-									</Tooltip>
-								</Space>
-							}
-							name="passing_score"
-							hidden={ fieldStates.passing_score.hidden }
-							extra={ fieldStates.passing_score.help }
-							dependencies={ [ 'max_points' ] }
-							rules={ [
-								( { getFieldValue } ) => ( {
-									validator( _, value ) {
-										if (
-											value === null ||
-											value === undefined ||
-											value === ''
-										) {
-											return Promise.resolve();
-										}
-										const max = parseFloat(
-											getFieldValue( 'max_points' )
-										);
-										const score = parseFloat( value );
-										if (
-											! isNaN( max ) &&
-											! isNaN( score ) &&
-											score > max
-										) {
-											return Promise.reject(
-												new Error(
-													__(
-														'Passing score cannot be greater than maximum points.',
-														'pressprimer-assignment'
-													)
-												)
+								name="max_points"
+								hidden={ fieldStates.max_points.hidden }
+								extra={
+									rubricEnabled
+										? __(
+												'Synced to rubric total.',
+												'pressprimer-assignment'
+										  )
+										: fieldStates.max_points.help
+								}
+							>
+								<InputNumber
+									min={ 0.01 }
+									max={ 100000 }
+									step={ 1 }
+									style={ { width: 150 } }
+									size="small"
+									disabled={
+										!! rubricEnabled ||
+										fieldStates.max_points.disabled
+									}
+									addonAfter={ __(
+										'pts',
+										'pressprimer-assignment'
+									) }
+								/>
+							</Form.Item>
+						</Col>
+						<Col span={ 12 }>
+							<Form.Item
+								label={
+									<Space>
+										<span>
+											{ __(
+												'Passing Score',
+												'pressprimer-assignment'
+											) }
+										</span>
+										<Tooltip
+											title={ __(
+												'Minimum points needed to pass',
+												'pressprimer-assignment'
+											) }
+										>
+											<QuestionCircleOutlined
+												style={ {
+													fontSize: 12,
+													color: '#8c8c8c',
+												} }
+											/>
+										</Tooltip>
+									</Space>
+								}
+								name="passing_score"
+								hidden={ fieldStates.passing_score.hidden }
+								extra={ fieldStates.passing_score.help }
+								dependencies={ [ 'max_points' ] }
+								rules={ [
+									( { getFieldValue } ) => ( {
+										validator( _, value ) {
+											if (
+												value === null ||
+												value === undefined ||
+												value === ''
+											) {
+												return Promise.resolve();
+											}
+											const max = parseFloat(
+												getFieldValue( 'max_points' )
 											);
-										}
-										return Promise.resolve();
-									},
-								} ),
-							] }
-						>
-							<InputNumber
-								min={ 0 }
-								max={ 100000 }
-								step={ 1 }
-								disabled={ fieldStates.passing_score.disabled }
-								style={ { width: 150 } }
-								size="small"
-								addonAfter={ __(
-									'pts',
-									'pressprimer-assignment'
-								) }
-							/>
-						</Form.Item>
-					</Col>
-				</Row>
+											const score = parseFloat( value );
+											if (
+												! isNaN( max ) &&
+												! isNaN( score ) &&
+												score > max
+											) {
+												return Promise.reject(
+													new Error(
+														__(
+															'Passing score cannot be greater than maximum points.',
+															'pressprimer-assignment'
+														)
+													)
+												);
+											}
+											return Promise.resolve();
+										},
+									} ),
+								] }
+							>
+								<InputNumber
+									min={ 0 }
+									max={ 100000 }
+									step={ 1 }
+									disabled={
+										fieldStates.passing_score.disabled
+									}
+									style={ { width: 150 } }
+									size="small"
+									addonAfter={ __(
+										'pts',
+										'pressprimer-assignment'
+									) }
+								/>
+							</Form.Item>
+						</Col>
+					</Row>
+				) }
 
 				{ /* Grading guidelines — hidden when rubric is enabled */ }
 				{ ! rubricEnabled && (
@@ -538,7 +554,7 @@ const SettingsPanel = ( {
 				) }
 
 				{ /* Rubric section — only with Educator's rubric editor */ }
-				{ RubricEditor && (
+				{ RubricEditor && ! isQualitative && (
 					<>
 						<Divider />
 						<Form.Item

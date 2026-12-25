@@ -68,6 +68,7 @@ const getNewValues = ( defaults ) => ( {
 	status: 'published',
 	theme: 'default',
 	submission_type: 'file',
+	grading_type: 'points',
 	max_points: 100,
 	passing_score: Number.isFinite( parseFloat( defaults.passing_score ) )
 		? parseFloat( defaults.passing_score )
@@ -125,6 +126,7 @@ const getSavedValues = ( assignmentData ) => {
 		status: assignmentData.status || 'draft',
 		theme: assignmentData.theme || 'default',
 		submission_type: assignmentData.submission_type || 'file',
+		grading_type: assignmentData.grading_type || 'points',
 		max_points: parseFloat( assignmentData.max_points ) || 100,
 		// A passing score of 0 is valid; only a missing value falls back.
 		passing_score: Number.isFinite(
@@ -226,7 +228,13 @@ const getTemplateValues = ( template ) => {
  * @return {Object} Form values.
  */
 export const getInitialValues = ( data ) => {
-	const values = getNewValues( data.defaults || {} );
+	const values = {
+		...getNewValues( data.defaults || {} ),
+		// What choosing Qualitative starts with. Not sent for points.
+		grading_scale: data.grading_scale?.length
+			? data.grading_scale
+			: data.grading_presets[ 0 ].scale,
+	};
 
 	if ( data.id ) {
 		return { ...values, ...getSavedValues( data ) };

@@ -31,6 +31,7 @@ import { EditorProvider } from '../EditorContext';
 import { useDirtyTracker } from '../../shared/utils/dirty';
 import { emitDuplicated, emitSaved } from '../events';
 import { getInitialValues } from '../initialValues';
+import { isQualitativeType } from '../gradingScale';
 import { buildPayload, getChanges } from '../payload';
 import { hasSlot, useSlotHost, useVisibleSlots } from '../slots';
 import {
@@ -179,6 +180,7 @@ const AssignmentEditor = ( {
 		// otherwise the box wasn't shown, and an unchecked value doesn't mean
 		// the author wants the rubric deleted.
 		if (
+			! isQualitativeType( values.grading_type ) &&
 			getLegacyRubricEditor( surface ) &&
 			! hasSlot( 'assignment.grading', 'educator-rubric', surface )
 		) {
@@ -287,6 +289,13 @@ const AssignmentEditor = ( {
 			...savedPayload.current,
 			...JSON.parse( JSON.stringify( payload ) ),
 		};
+
+		// New results get their keys from the server. Without them, a later
+		// save would replace those results instead of changing them.
+		if ( isQualitativeType( payload.grading_type ) ) {
+			form.setFieldValue( 'grading_scale', saved.grading_scale );
+			savedPayload.current.grading_scale = saved.grading_scale;
+		}
 
 		// Later saves must update this assignment, not create another.
 		if ( isCreate ) {
@@ -472,7 +481,12 @@ const AssignmentEditor = ( {
 					}
 					onRubricTotalChange={ ( total ) => {
 						// Sync assignment max_points to rubric total when rubric is enabled.
-						if ( total > 0 ) {
+						if (
+							total > 0 &&
+							! isQualitativeType(
+								form.getFieldValue( 'grading_type' )
+							)
+						) {
 							form.setFieldValue( 'max_points', total );
 						}
 					} }

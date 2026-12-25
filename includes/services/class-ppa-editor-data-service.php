@@ -88,6 +88,7 @@ class PressPrimer_Assignment_Editor_Data_Service {
 		$data['availableCategories'] = self::get_available_terms( 'category', $linked_ids, $user_id );
 		$data['availableTags']       = self::get_available_terms( 'tag', $linked_ids, $user_id );
 		$data['site']                = self::get_site_data( $surface, $user_id );
+		$data['grading_presets']     = self::get_grading_presets();
 		// Prompts for add-ons this site doesn't have. Administrators only.
 		$data['touchpoints'] = 'admin' === $surface && get_current_user_id() === $user_id
 			? PressPrimer_Assignment_Touchpoints::get_eligible_for_surface( 'editor' )
@@ -137,6 +138,15 @@ class PressPrimer_Assignment_Editor_Data_Service {
 			'grading_guidelines'           => $assignment->grading_guidelines,
 			'max_points'                   => (float) $assignment->max_points,
 			'passing_score'                => (float) $assignment->passing_score,
+			'grading_type'                 => $assignment->grading_type,
+			'grading_scale'                => $assignment->get_grading_scale(),
+			// What grades already given keep from changing. The model refuses
+			// these changes too; this is so the editor can say so first.
+			'grading_locks'                => [
+				'graded'  => $assignment->count_graded_submissions(),
+				// An object, so that no keys ever make it a list.
+				'results' => (object) $assignment->get_verdict_counts(),
+			],
 			'allow_resubmission'           => (int) $assignment->allow_resubmission,
 			'max_resubmissions'            => (int) $assignment->max_resubmissions,
 			// An array, because the property is a JSON string, which Ant's
@@ -159,6 +169,29 @@ class PressPrimer_Assignment_Editor_Data_Service {
 			'late_policy'                  => $assignment->late_policy,
 			'late_penalty_schedule'        => $assignment->get_late_penalty_schedule(),
 		];
+	}
+
+	/**
+	 * Get the result scales to start from
+	 *
+	 * A list, because their order matters: the first is the default.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array[] Presets with a key, label and scale.
+	 */
+	private static function get_grading_presets() {
+		$presets = [];
+
+		foreach ( PressPrimer_Assignment_Grading_Scale::get_presets() as $key => $preset ) {
+			$presets[] = [
+				'key'   => (string) $key,
+				'label' => $preset['label'],
+				'scale' => $preset['scale'],
+			];
+		}
+
+		return $presets;
 	}
 
 	/**

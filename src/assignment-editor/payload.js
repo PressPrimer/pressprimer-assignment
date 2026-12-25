@@ -8,6 +8,8 @@
  * @since 3.0.0
  */
 
+import { isQualitativeType } from './gradingScale';
+
 /**
  * Get a late cutoff in hours, the way it's stored.
  *
@@ -66,9 +68,14 @@ export const buildPayload = ( values, categories ) => {
 		late_penalty_basis: penaltyBasis,
 		...fields
 	} = values;
+	const isQualitative = isQualitativeType( values.grading_type );
 
 	return {
 		...fields,
+		grading_scale: isQualitative ? values.grading_scale : null,
+		// Hidden for a qualitative assignment, so they keep what's stored.
+		max_points: isQualitative ? undefined : values.max_points,
+		passing_score: isQualitative ? undefined : values.passing_score,
 		due_at: values.due_at
 			? values.due_at.format( 'YYYY-MM-DD HH:mm:ss' )
 			: null,
@@ -83,7 +90,8 @@ export const buildPayload = ( values, categories ) => {
 	};
 };
 
-// The order of file types and categories means nothing.
+// The order of file types and categories means nothing. A scale's does, and is
+// kept: its results are objects, which all sort as equal.
 const serialize = ( value ) =>
 	JSON.stringify( Array.isArray( value ) ? [ ...value ].sort() : value );
 

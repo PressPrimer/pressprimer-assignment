@@ -31,6 +31,7 @@ import {
 	ADMIN_SHOWTIME,
 } from '../../shared/date-formats';
 import { useEditorContext } from '../EditorContext';
+import { isQualitativeType } from '../gradingScale';
 
 const { Title, Text } = Typography;
 
@@ -144,6 +145,10 @@ const LatePolicyCard = ( { form } ) => {
 	const latePolicy = Form.useWatch( 'late_policy', form );
 	const acceptCutoff = Form.useWatch( 'late_cutoff_enabled', form );
 
+	const isQualitative = isQualitativeType(
+		Form.useWatch( 'grading_type', { form, preserve: true } )
+	);
+
 	const { timezoneString, siteNow } = useEditorContext().site;
 
 	return (
@@ -229,10 +234,21 @@ const LatePolicyCard = ( { form } ) => {
 								'pressprimer-assignment'
 							) }
 						</Radio>
-						<Radio value="penalty">
+						<Radio value="penalty" disabled={ isQualitative }>
 							{ __(
 								'Apply a penalty',
 								'pressprimer-assignment'
+							) }
+							{ isQualitative && (
+								<Text
+									type="secondary"
+									style={ { marginInlineStart: 8 } }
+								>
+									{ __(
+										'Needs points. This assignment is graded with results.',
+										'pressprimer-assignment'
+									) }
+								</Text>
 							) }
 						</Radio>
 						<Radio value="reject">
