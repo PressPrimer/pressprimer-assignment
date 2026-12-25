@@ -218,7 +218,7 @@ export const useSlotHost = ( grade, onMarkChanged ) => {
 			 * Run the before-save hooks, one after another. The first one that
 			 * fails stops the save.
 			 *
-			 * @param {Function} getContext Returns { submissionId, status, score, feedback, regrade } as it is now.
+			 * @param {Function} getContext Returns { submissionId, status, score, verdict, feedback, regrade } as it is now.
 			 */
 			async beforeSave( getContext ) {
 				for ( const { beforeSave } of list() ) {

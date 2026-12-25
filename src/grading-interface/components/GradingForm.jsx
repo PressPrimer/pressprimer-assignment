@@ -3,7 +3,7 @@
  *
  * The main grading interface that displays a split-panel layout
  * with the document viewer on the left and the grading form on the right.
- * Handles score input, feedback, save/return actions, keyboard shortcuts,
+ * Handles the score or result, feedback, save/return actions, keyboard shortcuts,
  * and auto-save.
  *
  * @package
@@ -52,6 +52,8 @@ import { createGradeApi } from '../../grading/gradeApi';
 import { getGradePreview, getRawScore } from '../../grading/gradePreview';
 import { useGradingLayout } from '../../grading/layout';
 import { getLegacyPanels } from '../../grading/legacyAddons';
+import ResultPicker from '../../grading/ResultPicker';
+import { findResult, getResultPreview, getScale } from '../../grading/results';
 import { useHasSlot, useSlotHost } from '../../grading/slots';
 import { STATUS_CONFIG } from '../../grading/status';
 import SubmissionDocuments from '../../grading/SubmissionDocuments';
@@ -139,6 +141,8 @@ const GradingForm = ( {
 } ) => {
 	const { surface, nav } = useGradingContext();
 	const { assignment, late_status: lateStatus } = data;
+	// The results to choose from, or null for points.
+	const scale = useMemo( () => getScale( assignment ), [ assignment ] );
 	const {
 		prev,
 		next,
@@ -158,7 +162,9 @@ const GradingForm = ( {
 	// Panels of 2.x add-ons, in wp-admin. A slot takes its panel's place.
 	const legacy = useMemo( () => getLegacyPanels( surface ), [ surface ] );
 	const hasSlot = useHasSlot();
+	// Educator 2.x's rubrics only have points.
 	const RubricPanel =
+		! scale &&
 		! hasSlot( 'grading.sidebar', 'educator-rubric' ) &&
 		legacy.educator?.rubric &&
 		legacy.RubricPanel;
@@ -191,6 +197,12 @@ const GradingForm = ( {
 		getRawScore( data.submission )
 	);
 	const [ scoreWarning, setScoreWarning ] = useState( '' );
+	const [ verdict, setVerdict, getVerdict ] = useRefState(
+		() => findResult( scale, data.submission.verdict_key )?.key || null
+	);
+	// Results that add-ons suggest, by source.
+	const [ suggestions, setSuggestions, getSuggestions ] = useRefState( {} );
+	const resultPickerRef = useRef( null );
 	const [ feedback, setFeedback, getFeedback ] = useRefState(
 		data.submission.feedback || ''
 	);
@@ -244,6 +256,28 @@ const GradingForm = ( {
 		[ assignment, markChanged, setScore ]
 	);
 
+	const changeVerdict = useCallback(
+		( key ) => {
+			setVerdict( key );
+			markChanged();
+		},
+		[ markChanged, setVerdict ]
+	);
+
+	// Only the grader's choice is a change.
+	const changeSuggestion = useCallback(
+		( source, key ) => {
+			const { [ source ]: current = null, ...others } = getSuggestions();
+
+			if ( key !== current ) {
+				setSuggestions(
+					key ? { ...getSuggestions(), [ source ]: key } : others
+				);
+			}
+		},
+		[ getSuggestions, setSuggestions ]
+	);
+
 	const changeFeedback = useCallback(
 		( html ) => {
 			setFeedback( html );
@@ -256,15 +290,29 @@ const GradingForm = ( {
 	const grade = useMemo(
 		() =>
 			createGradeApi( {
+				scale,
 				getScore,
 				changeScore,
+				getVerdict,
+				changeVerdict,
+				changeSuggestion,
 				getFeedback,
 				changeFeedback,
 				getSubmission,
 				insertHtml: ( html, at ) =>
 					feedbackEditorRef.current.insertAtCursor( html, at ),
 			} ),
-		[ getScore, changeScore, getFeedback, changeFeedback, getSubmission ]
+		[
+			scale,
+			getScore,
+			changeScore,
+			getVerdict,
+			changeVerdict,
+			changeSuggestion,
+			getFeedback,
+			changeFeedback,
+			getSubmission,
+		]
 	);
 	const slotHost = useSlotHost( grade, markChanged );
 	const slotProps = {
@@ -356,17 +404,20 @@ const GradingForm = ( {
 				return false;
 			}
 
-			// Without a score, only the feedback is saved.
+			// Without a score or a result, only the feedback is saved.
 			const getStatus = () => {
 				if ( isReturning ) {
 					return 'returned';
 				}
-				return getScore() !== null ? 'graded' : undefined;
+				return ( scale ? getVerdict() : getScore() ) !== null
+					? 'graded'
+					: undefined;
 			};
 			const getContext = () => ( {
 				submissionId,
 				status: getStatus(),
 				score: getScore(),
+				verdict: getVerdict(),
 				feedback: getFeedback(),
 				regrade: false,
 			} );
@@ -383,10 +434,22 @@ const GradingForm = ( {
 				const {
 					status,
 					score: newScore,
+					verdict: newVerdict,
 					feedback: newFeedback,
 				} = context;
 
-				if ( isReturning && newScore === null ) {
+				if ( scale && isReturning && newVerdict === null ) {
+					message.warning(
+						__(
+							'Choose a result before returning.',
+							'pressprimer-assignment'
+						)
+					);
+					resultPickerRef.current.focus();
+					return false;
+				}
+
+				if ( ! scale && isReturning && newScore === null ) {
 					message.warning(
 						__(
 							'Please assign a score before returning.',
@@ -431,7 +494,9 @@ const GradingForm = ( {
 					path: `/ppa/v1/submissions/${ submissionId }`,
 					method: 'PUT',
 					data: {
-						score: newScore,
+						...( scale
+							? { verdict: newVerdict }
+							: { score: newScore } ),
 						feedback: newFeedback,
 						status,
 						grading_time_seconds:
@@ -447,7 +512,12 @@ const GradingForm = ( {
 						status,
 						score: response.score,
 						passed: response.passed,
-						max_points_at_grading: assignment.max_points,
+						max_points_at_grading: scale
+							? null
+							: assignment.max_points,
+						verdict_key: response.verdict_key,
+						verdict_label: response.verdict_label,
+						grade_display: response.grade_display,
 						late_penalty: lateStatus
 							? {
 									...lateStatus,
@@ -533,6 +603,7 @@ const GradingForm = ( {
 		[
 			submissionId,
 			assignment,
+			scale,
 			lateStatus,
 			surface,
 			RubricPanel,
@@ -545,6 +616,7 @@ const GradingForm = ( {
 			getRubricScores,
 			getScore,
 			getSubmission,
+			getVerdict,
 			setSubmission,
 		]
 	);
@@ -623,6 +695,11 @@ const GradingForm = ( {
 	} ) => {
 		if ( overallFeedback ) {
 			changeFeedback( overallFeedback );
+		}
+
+		// Its other suggestions are in points.
+		if ( scale ) {
+			return;
 		}
 
 		if ( criteria?.length > 0 && rubricService ) {
@@ -741,7 +818,10 @@ const GradingForm = ( {
 			return;
 		}
 
-		if ( event.altKey || isField( event.target ) ) {
+		// Arrow keys choose among the results; the other keys aren't theirs.
+		const isInPicker = !! event.target.closest?.( '.ppa-result-picker' );
+
+		if ( event.altKey || ( isField( event.target ) && ! isInPicker ) ) {
 			return;
 		}
 
@@ -752,7 +832,19 @@ const GradingForm = ( {
 		} else if ( key === 'k' && prev ) {
 			goToSubmission( prev );
 		} else if ( ! isReadOnly && layout.grading && /^[0-9]$/.test( key ) ) {
-			// Not while the score is out of sight.
+			// Not while the grade is out of sight.
+			if ( scale ) {
+				const result = scale[ Number( key ) - 1 ];
+
+				if ( result ) {
+					grade.setVerdict( result.key );
+				}
+				if ( result && isInPicker ) {
+					resultPickerRef.current.focus( result.key );
+				}
+				return;
+			}
+
 			// 1-9: 10 to 90 points. 0: the maximum.
 			const quickScore = Number( key ) * 10 || assignment.max_points;
 
@@ -1243,238 +1335,265 @@ const GradingForm = ( {
 
 						<Divider />
 
-						{ /* Score Section */ }
-						<div className="ppa-score-section">
-							<label
-								htmlFor="ppa-score-input"
-								style={ {
-									display: 'block',
-									fontWeight: 600,
-									marginBottom: 8,
-								} }
-							>
-								{ __( 'Score', 'pressprimer-assignment' ) }
-							</label>
-							<Space align="center" wrap>
-								<InputNumber
-									id="ppa-score-input"
-									value={ score }
-									onChange={ changeScore }
-									status={
-										scoreWarning ? 'warning' : undefined
-									}
-									style={ { width: 120 } }
-									size="large"
-									disabled={ isReadOnly }
-								/>
-								<Text>
-									/ { preview.maxPoints }{ ' ' }
-									{ __( 'points', 'pressprimer-assignment' ) }
-								</Text>
-								{ percentage !== null && (
-									<Text type="secondary">
-										({ percentage }%)
-									</Text>
-								) }
-							</Space>
-							{ scoreWarning && (
-								<div style={ { marginTop: 4 } }>
-									<Text
-										type="warning"
-										style={ {
-											color: '#faad14',
-											fontSize: 13,
-										} }
-									>
-										{ scoreWarning }
-									</Text>
-								</div>
-							) }
+						{ scale && (
+							<ResultPicker
+								ref={ resultPickerRef }
+								scale={ scale }
+								value={ verdict }
+								onChange={ changeVerdict }
+								suggestions={ suggestions }
+								preview={ getResultPreview( {
+									scale,
+									verdict,
+									hasChanges,
+									submission,
+								} ) }
+								disabled={ isReadOnly }
+							/>
+						) }
 
-							{ /* Late penalty itemization (2.2): the saved
+						{ /* Score Section */ }
+						{ ! scale && (
+							<div className="ppa-score-section">
+								<label
+									htmlFor="ppa-score-input"
+									style={ {
+										display: 'block',
+										fontWeight: 600,
+										marginBottom: 8,
+									} }
+								>
+									{ __( 'Score', 'pressprimer-assignment' ) }
+								</label>
+								<Space align="center" wrap>
+									<InputNumber
+										id="ppa-score-input"
+										value={ score }
+										onChange={ changeScore }
+										status={
+											scoreWarning ? 'warning' : undefined
+										}
+										style={ { width: 120 } }
+										size="large"
+										disabled={ isReadOnly }
+									/>
+									<Text>
+										/ { preview.maxPoints }{ ' ' }
+										{ __(
+											'points',
+											'pressprimer-assignment'
+										) }
+									</Text>
+									{ percentage !== null && (
+										<Text type="secondary">
+											({ percentage }%)
+										</Text>
+									) }
+								</Space>
+								{ scoreWarning && (
+									<div style={ { marginTop: 4 } }>
+										<Text
+											type="warning"
+											style={ {
+												color: '#faad14',
+												fontSize: 13,
+											} }
+										>
+											{ scoreWarning }
+										</Text>
+									</div>
+								) }
+
+								{ /* Late penalty itemization (2.2): the saved
 							    breakdown after grading, or a live preview of
 							    the deduction that will apply before it. */ }
-							{ ( () => {
-								const info = preview.late;
+								{ ( () => {
+									const info = preview.late;
 
-								if ( ! info ) {
-									return null;
-								}
+									if ( ! info ) {
+										return null;
+									}
 
-								const tierLabel = sprintf(
-									/* translators: %1$s: penalty percentage */
-									__(
-										'Late penalty: −%1$s%%',
-										'pressprimer-assignment'
-									),
-									info.penalty_percent
-								);
-
-								const basisLabel =
-									info.basis === 'raw_score'
-										? __(
-												'of the earned score',
-												'pressprimer-assignment'
-										  )
-										: __(
-												'of the maximum points',
-												'pressprimer-assignment'
-										  );
-
-								let breakdown = null;
-
-								if ( info.isSaved ) {
-									breakdown = sprintf(
-										/* translators: 1: raw score, 2: deduction, 3: final score */
+									const tierLabel = sprintf(
+										/* translators: %1$s: penalty percentage */
 										__(
-											'Raw score %1$s − %2$s late deduction = %3$s final',
+											'Late penalty: −%1$s%%',
 											'pressprimer-assignment'
 										),
-										info.raw_score,
-										info.deduction,
-										info.final_score
+										info.penalty_percent
 									);
-								} else if ( preview.isValid ) {
-									breakdown = sprintf(
-										/* translators: 1: deduction preview, 2: final score preview */
-										__(
-											'Deduction preview: −%1$s → final %2$s (applied when the grade is saved)',
-											'pressprimer-assignment'
-										),
-										info.deduction.toFixed( 2 ),
-										info.final_score.toFixed( 2 )
-									);
-								} else {
-									breakdown = __(
-										'The deduction is applied automatically when the grade is saved.',
-										'pressprimer-assignment'
-									);
-								}
 
-								return (
-									<div style={ { marginTop: 12 } }>
-										<Alert
-											type="warning"
-											showIcon
-											message={ sprintf(
-												/* translators: %s: duration like "2 days, 4 hours" */
-												__(
-													'Submitted %s late',
+									const basisLabel =
+										info.basis === 'raw_score'
+											? __(
+													'of the earned score',
 													'pressprimer-assignment'
-												),
-												formatLateness(
-													Number( info.late_minutes )
-												)
-											) }
-											description={
-												<>
-													{ tierLabel } { basisLabel }
-													<br />
-													{ breakdown }
-												</>
-											}
-										/>
-									</div>
-								);
-							} )() }
+											  )
+											: __(
+													'of the maximum points',
+													'pressprimer-assignment'
+											  );
 
-							{ /* Quick Score Buttons */ }
-							{ ! isReadOnly && (
-								<div
-									className="ppa-quick-scores"
-									style={ { marginTop: 8 } }
-								>
-									{ quickScoreValues.map( ( val ) => {
-										let shortcutKey = '';
-										if (
-											val === assignment.max_points &&
-											val === 100
-										) {
-											shortcutKey = '0';
-										} else if ( val <= 90 ) {
-											shortcutKey = String( val / 10 );
-										}
-										return (
-											<Tooltip
-												key={ val }
-												title={
-													shortcutKey
-														? sprintf(
-																/* translators: %s: keyboard key */
-																__(
-																	'Press %s',
-																	'pressprimer-assignment'
-																),
-																shortcutKey
-														  )
-														: undefined
-												}
-											>
-												<Button
-													size="small"
-													type={
-														score === val
-															? 'primary'
-															: 'default'
-													}
-													onClick={ () => {
-														changeScore( val );
-													} }
-													style={ {
-														marginRight: 4,
-														marginBottom: 4,
-													} }
-												>
-													{ val }
-												</Button>
-											</Tooltip>
+									let breakdown = null;
+
+									if ( info.isSaved ) {
+										breakdown = sprintf(
+											/* translators: 1: raw score, 2: deduction, 3: final score */
+											__(
+												'Raw score %1$s − %2$s late deduction = %3$s final',
+												'pressprimer-assignment'
+											),
+											info.raw_score,
+											info.deduction,
+											info.final_score
 										);
-									} ) }
-								</div>
-							) }
+									} else if ( preview.isValid ) {
+										breakdown = sprintf(
+											/* translators: 1: deduction preview, 2: final score preview */
+											__(
+												'Deduction preview: −%1$s → final %2$s (applied when the grade is saved)',
+												'pressprimer-assignment'
+											),
+											info.deduction.toFixed( 2 ),
+											info.final_score.toFixed( 2 )
+										);
+									} else {
+										breakdown = __(
+											'The deduction is applied automatically when the grade is saved.',
+											'pressprimer-assignment'
+										);
+									}
 
-							{ /* Pass/Fail Preview */ }
-							{ preview.isValid && (
-								<div
-									className="ppa-pass-preview"
-									style={ { marginTop: 12 } }
-								>
-									{ preview.passed ? (
-										<Tag
-											icon={ <CheckCircleOutlined /> }
-											color="success"
-										>
-											{ sprintf(
-												/* translators: %1$d: score percentage */
-												__(
-													'Passing (%1$d%%)',
-													'pressprimer-assignment'
-												),
-												toPercentage(
-													preview.finalScore
-												)
-											) }
-										</Tag>
-									) : (
-										<Tag
-											icon={ <CloseCircleOutlined /> }
-											color="error"
-										>
-											{ sprintf(
-												/* translators: %s: required passing score in points */
-												__(
-													'Not Passing (requires %s pts)',
-													'pressprimer-assignment'
-												),
-												String(
-													assignment.passing_score
-												)
-											) }
-										</Tag>
-									) }
-								</div>
-							) }
-						</div>
+									return (
+										<div style={ { marginTop: 12 } }>
+											<Alert
+												type="warning"
+												showIcon
+												message={ sprintf(
+													/* translators: %s: duration like "2 days, 4 hours" */
+													__(
+														'Submitted %s late',
+														'pressprimer-assignment'
+													),
+													formatLateness(
+														Number(
+															info.late_minutes
+														)
+													)
+												) }
+												description={
+													<>
+														{ tierLabel }{ ' ' }
+														{ basisLabel }
+														<br />
+														{ breakdown }
+													</>
+												}
+											/>
+										</div>
+									);
+								} )() }
+
+								{ /* Quick Score Buttons */ }
+								{ ! isReadOnly && (
+									<div
+										className="ppa-quick-scores"
+										style={ { marginTop: 8 } }
+									>
+										{ quickScoreValues.map( ( val ) => {
+											let shortcutKey = '';
+											if (
+												val === assignment.max_points &&
+												val === 100
+											) {
+												shortcutKey = '0';
+											} else if ( val <= 90 ) {
+												shortcutKey = String(
+													val / 10
+												);
+											}
+											return (
+												<Tooltip
+													key={ val }
+													title={
+														shortcutKey
+															? sprintf(
+																	/* translators: %s: keyboard key */
+																	__(
+																		'Press %s',
+																		'pressprimer-assignment'
+																	),
+																	shortcutKey
+															  )
+															: undefined
+													}
+												>
+													<Button
+														size="small"
+														type={
+															score === val
+																? 'primary'
+																: 'default'
+														}
+														onClick={ () => {
+															changeScore( val );
+														} }
+														style={ {
+															marginRight: 4,
+															marginBottom: 4,
+														} }
+													>
+														{ val }
+													</Button>
+												</Tooltip>
+											);
+										} ) }
+									</div>
+								) }
+
+								{ /* Pass/Fail Preview */ }
+								{ preview.isValid && (
+									<div
+										className="ppa-pass-preview"
+										style={ { marginTop: 12 } }
+									>
+										{ preview.passed ? (
+											<Tag
+												icon={ <CheckCircleOutlined /> }
+												color="success"
+											>
+												{ sprintf(
+													/* translators: %1$d: score percentage */
+													__(
+														'Passing (%1$d%%)',
+														'pressprimer-assignment'
+													),
+													toPercentage(
+														preview.finalScore
+													)
+												) }
+											</Tag>
+										) : (
+											<Tag
+												icon={ <CloseCircleOutlined /> }
+												color="error"
+											>
+												{ sprintf(
+													/* translators: %s: required passing score in points */
+													__(
+														'Not Passing (requires %s pts)',
+														'pressprimer-assignment'
+													),
+													String(
+														assignment.passing_score
+													)
+												) }
+											</Tag>
+										) }
+									</div>
+								) }
+							</div>
+						) }
 
 						<Divider />
 
@@ -1530,7 +1649,10 @@ const GradingForm = ( {
 										type="primary"
 										icon={ <SendOutlined /> }
 										onClick={ returnToStudent }
-										disabled={ ! preview.isValid || saving }
+										disabled={
+											saving ||
+											( ! scale && ! preview.isValid )
+										}
 										className="ppa-btn-return"
 									>
 										{ __(
@@ -1567,11 +1689,16 @@ const GradingForm = ( {
 								{ __( 'Shortcuts:', 'pressprimer-assignment' ) }{ ' ' }
 								J/K{ ' ' }
 								{ __( 'navigate', 'pressprimer-assignment' ) },{ ' ' }
-								1-9{ ' ' }
-								{ __(
-									'quick score',
-									'pressprimer-assignment'
-								) }
+								{ scale ? `1-${ scale.length }` : '1-9' }{ ' ' }
+								{ scale
+									? __(
+											'choose a result',
+											'pressprimer-assignment'
+									  )
+									: __(
+											'quick score',
+											'pressprimer-assignment'
+									  ) }
 								, Ctrl+S{ ' ' }
 								{ __( 'save', 'pressprimer-assignment' ) },{ ' ' }
 								Ctrl+Enter{ ' ' }

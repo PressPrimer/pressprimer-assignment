@@ -7,6 +7,20 @@
 
 import { textToHtml } from '../shared/utils/feedbackHtml';
 import { sanitizeHtml } from '../viewers/sanitizeHtml';
+import { findResult } from './results';
+
+let toldAboutScore = false;
+
+/** Tell an add-on's developer, once, why their score does nothing. */
+const explainScore = () => {
+	if ( ! toldAboutScore ) {
+		toldAboutScore = true;
+		// eslint-disable-next-line no-console
+		console.debug(
+			'PressPrimer Assignment: grade.setScore() does nothing here, because this assignment is graded with results. Use grade.suggestVerdict().'
+		);
+	}
+};
 
 /**
  * Build the grade API.
@@ -14,18 +28,26 @@ import { sanitizeHtml } from '../viewers/sanitizeHtml';
  * Its getters always have the latest values, also right after a setter. On a
  * returned submission the setters do nothing.
  *
- * @param {Object}   form                The form's side.
- * @param {Function} form.getScore       Returns the score in the field.
- * @param {Function} form.changeScore    Sets it as a change.
- * @param {Function} form.getFeedback    Returns the feedback HTML.
- * @param {Function} form.changeFeedback Sets it as a change.
- * @param {Function} form.getSubmission  Returns the submission.
- * @param {Function} form.insertHtml     Inserts safe HTML in the feedback.
+ * @param {Object}        form                  The form's side.
+ * @param {Object[]|null} form.scale            Results to grade with, or null for points.
+ * @param {Function}      form.getScore         Returns the score in the field.
+ * @param {Function}      form.changeScore      Sets it as a change.
+ * @param {Function}      form.getVerdict       Returns the chosen result's key.
+ * @param {Function}      form.changeVerdict    Sets it as a change.
+ * @param {Function}      form.changeSuggestion Sets or clears (null) what one source suggests.
+ * @param {Function}      form.getFeedback      Returns the feedback HTML.
+ * @param {Function}      form.changeFeedback   Sets it as a change.
+ * @param {Function}      form.getSubmission    Returns the submission.
+ * @param {Function}      form.insertHtml       Inserts safe HTML in the feedback.
  * @return {Object} API.
  */
 export const createGradeApi = ( {
+	scale,
 	getScore,
 	changeScore,
+	getVerdict,
+	changeVerdict,
+	changeSuggestion,
 	getFeedback,
 	changeFeedback,
 	getSubmission,
@@ -37,6 +59,11 @@ export const createGradeApi = ( {
 		// The score before any late penalty, or null.
 		getScore,
 		setScore( value ) {
+			if ( scale ) {
+				explainScore();
+				return;
+			}
+
 			const score =
 				value === null || value === undefined ? null : Number( value );
 			const current = getScore();
@@ -50,6 +77,34 @@ export const createGradeApi = ( {
 
 			if ( ! isReturned() && ! Number.isNaN( score ) && ! isSame ) {
 				changeScore( score );
+			}
+		},
+		// The key of the chosen result, or null. Always null for points.
+		getVerdict,
+		setVerdict( key ) {
+			const verdict = key ?? null;
+
+			if (
+				! isReturned() &&
+				verdict !== getVerdict() &&
+				( null === verdict || findResult( scale, verdict ) )
+			) {
+				changeVerdict( verdict );
+			}
+		},
+
+		/**
+		 * Suggest a result, for the grader to use or not.
+		 *
+		 * @param {string|null} key    The result's key. Null, or one that isn't on the scale, clears the suggestion.
+		 * @param {string}      source 'rubric', 'ai', or the name to show. Each source has one suggestion.
+		 */
+		suggestVerdict( key, source ) {
+			if ( scale && source && ! isReturned() ) {
+				changeSuggestion(
+					source,
+					findResult( scale, key )?.key || null
+				);
 			}
 		},
 		getFeedback,
@@ -93,6 +148,9 @@ const noop = () => {};
 export const createReadOnlyGrade = ( submission ) => ( {
 	getScore: () => submission.score,
 	setScore: noop,
+	getVerdict: () => submission.verdict_key ?? null,
+	setVerdict: noop,
+	suggestVerdict: noop,
 	getFeedback: () => submission.feedback || '',
 	setFeedback: noop,
 	insertFeedback: noop,

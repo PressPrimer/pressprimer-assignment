@@ -40,6 +40,8 @@ import { followLink } from '../../grading/followLink';
 import { useGradingContext } from '../../grading/GradingContext';
 import GradingSlots from '../../grading/GradingSlots';
 import { createReadOnlyGrade } from '../../grading/gradeApi';
+import { findResult, getScale } from '../../grading/results';
+import ResultTag from '../../grading/ResultTag';
 import { useSlotHost } from '../../grading/slots';
 import { STATUS_CONFIG } from '../../grading/status';
 import SubmissionDocuments from '../../grading/SubmissionDocuments';
@@ -142,6 +144,10 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 		'returned' !== submission.status || editAssignmentUrl || canDelete;
 	const score = submission.score;
 	const feedback = submission.feedback || '';
+	const scale = getScale( assignment );
+	const verdictKey = submission.verdict_key;
+	const resultDescription = findResult( scale, verdictKey )?.description;
+	const hasGrade = score !== null || !! verdictKey;
 	// Prefer the max_points snapshot from grade time so historical
 	// percentages stop sliding when an admin edits the assignment's
 	// max_points after the fact. Pre-1.10 rows have a null snapshot
@@ -372,11 +378,36 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 			) }
 
 			{ /* Score & Feedback */ }
-			{ assignment && ( score !== null || feedback ) && (
+			{ assignment && ( hasGrade || feedback ) && (
 				<Card
-					title={ __( 'Score & Feedback', 'pressprimer-assignment' ) }
+					title={
+						scale
+							? __(
+									'Result & Feedback',
+									'pressprimer-assignment'
+							  )
+							: __( 'Score & Feedback', 'pressprimer-assignment' )
+					}
 					style={ { marginBottom: 16 } }
 				>
+					{ /* Result */ }
+					{ verdictKey && (
+						<div className="ppa-detail-result">
+							<div className="ppa-result-heading">
+								{ __( 'Result', 'pressprimer-assignment' ) }
+							</div>
+							<ResultTag
+								label={ submission.verdict_label || verdictKey }
+								passed={ !! submission.passed }
+							/>
+							{ resultDescription && (
+								<div className="ppa-result-description">
+									{ resultDescription }
+								</div>
+							) }
+						</div>
+					) }
+
 					{ /* Score */ }
 					{ score !== null && (
 						<div style={ { marginBottom: feedback ? 0 : 0 } }>
@@ -431,7 +462,7 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 						</div>
 					) }
 
-					{ score !== null && feedback && <Divider /> }
+					{ hasGrade && feedback && <Divider /> }
 
 					{ /* Feedback */ }
 					{ feedback && (

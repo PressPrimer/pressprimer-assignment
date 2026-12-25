@@ -138,9 +138,14 @@ const RichTextEditor = forwardRef(
 								lastContentRef.current = editor.getContent();
 
 								// The writing area is a page of its own: keys
-								// pressed there never reach this one.
-								editor.on( 'keydown', ( event ) =>
-									onKeyDownRef.current?.( event )
+								// pressed there never reach this one. First in
+								// line, so that a shortcut with Enter doesn't
+								// also add a paragraph.
+								editor.on(
+									'keydown',
+									( event ) =>
+										onKeyDownRef.current?.( event ),
+									true
 								);
 
 								editor.on( 'focus', () => {

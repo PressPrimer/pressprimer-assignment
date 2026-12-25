@@ -160,6 +160,148 @@
 	color: rgba(0, 0, 0, 0.25);
 }
 
+/* Results of a qualitative assignment. The radio buttons keep the screen
+   reader's and keyboard's behavior; the whole card is the label. */
+:where(.ppa-grading-screen) .ppa-result-heading {
+	margin-bottom: 8px;
+	font-weight: 600;
+}
+
+:where(.ppa-grading-screen) .ppa-result-options.ant-radio-group {
+	display: grid;
+	gap: 8px;
+}
+
+.ppa-grading-screen .ppa-result-options .ant-radio-wrapper {
+	display: flex;
+	align-items: baseline;
+	margin: 0;
+	padding: 10px 12px;
+	border: 1px solid var(--ppa-border, #d9d9d9);
+	border-radius: 6px;
+	overflow-wrap: anywhere;
+}
+
+.ppa-grading-screen
+	.ppa-result-options
+	.ant-radio-wrapper:not(.ant-radio-wrapper-disabled):hover {
+	border-color: var(--ppa-primary, #1677ff);
+}
+
+.ppa-grading-screen .ppa-result-options .ant-radio-wrapper-checked {
+	background: var(--ppa-primary-light, #e6f4ff);
+	border-color: var(--ppa-primary, #1677ff);
+}
+
+.ppa-grading-screen .ppa-result-options .ant-radio-wrapper-disabled {
+	background: transparent;
+	border-color: var(--ppa-border-light, #f0f0f0);
+}
+
+/* The given result stays readable on returned work. */
+.ppa-grading-screen
+	.ppa-result-options
+	.ant-radio-wrapper-disabled.ant-radio-wrapper-checked {
+	background: var(--ppa-background-gray, #f6f7f7);
+	border-color: var(--ppa-border, #d9d9d9);
+	color: var(--ppa-text, #1d2327);
+}
+
+/* wp-admin's rules for disabled fields would show the browser's own button. */
+.ppa-grading-screen .ppa-result-options input.ant-radio-input:disabled {
+	opacity: 0;
+}
+
+.ppa-grading-screen .ppa-result-options .ant-radio + span {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding-inline-end: 0;
+}
+
+.ppa-grading-screen .ppa-result-options .ant-radio {
+	align-self: flex-start;
+	margin-top: 3px;
+}
+
+:where(.ppa-grading-screen) .ppa-result-label {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+:where(.ppa-grading-screen) .ppa-result-name {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 8px;
+	min-width: 0;
+}
+
+:where(.ppa-grading-screen) .ppa-result-label strong {
+	font-weight: 600;
+}
+
+:where(.ppa-grading-screen) .ppa-result-label .ant-tag {
+	margin: 0;
+}
+
+.ppa-grading-screen .ppa-result-key {
+	margin: 0;
+	padding: 0 6px;
+	border: 1px solid var(--ppa-border-light, #dcdcde);
+	border-radius: 4px;
+	background: var(--ppa-background-gray, #f6f7f7);
+	color: var(--ppa-text-secondary, #50575e);
+	font: inherit;
+	font-size: 12px;
+	line-height: 1.6;
+	box-shadow: none;
+}
+
+:where(.ppa-grading-screen) .ppa-result-description {
+	display: block;
+	margin-top: 4px;
+	color: var(--ppa-text-secondary, #50575e);
+	font-size: 13px;
+	white-space: pre-line;
+}
+
+:where(.ppa-grading-screen) .ppa-result-suggestion {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	margin-top: 8px;
+	overflow-wrap: anywhere;
+}
+
+:where(.ppa-grading-screen) .ppa-result-picker .ppa-pass-preview {
+	margin-top: 12px;
+}
+
+/* The color is in the icon and the border; the text stays easy to read. */
+.ppa-grading-screen .ppa-result-tag.ant-tag {
+	color: var(--ppa-text, #1d2327);
+}
+
+.ppa-grading-screen .ppa-result-tag.ant-tag-success .anticon {
+	color: var(--ppa-success, #389e0d);
+}
+
+.ppa-grading-screen .ppa-result-tag.ant-tag-warning .anticon {
+	color: var(--ppa-warning, #d48806);
+}
+
+:where(.ppa-grading-screen) .ppa-result-tag.ant-tag {
+	max-width: 100%;
+	margin: 0;
+	padding: 4px 12px;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
 /* What the teacher wrote for this assignment. */
 :where(.ppa-grading-screen) .ppa-grading-reference {
 	padding: 12px 16px;
@@ -362,7 +504,13 @@
 		overflow: visible;
 	}
 
-	.ppa-grading-screen :is(.ppa-shortcuts-help, .ppa-quick-scores) {
+	.ppa-grading-screen
+		:is(
+			.ppa-shortcuts-help,
+			.ppa-quick-scores,
+			.ppa-result-key,
+			.ppa-result-suggestions
+		) {
 		display: none;
 	}
 }
