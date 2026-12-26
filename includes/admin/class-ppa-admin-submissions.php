@@ -605,6 +605,14 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 			$where_values[]  = substr( $result, strlen( 'result:' ) );
 		}
 
+		// Graded by. Grades from before 3.0 don't say, and are teachers'.
+		$graded_by = $this->get_graded_by_filter();
+		if ( 'ai' === $graded_by ) {
+			$where_clauses[] = "s.status IN ('graded', 'returned') AND s.graded_by = 'ai'";
+		} elseif ( 'teacher' === $graded_by ) {
+			$where_clauses[] = "s.status IN ('graded', 'returned') AND ( s.graded_by IS NULL OR s.graded_by <> 'ai' )";
+		}
+
 		// 2.1: Has-feedback filter. TRIM handles whitespace-only content;
 		// HTML wrappers like "<p></p>" are not stripped (rare in practice
 		// and stripping HTML in the query would prevent index use).
@@ -918,6 +926,7 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 			$this->render_status_filter();
 			$this->render_assignment_filter();
 			$this->render_result_filter();
+			$this->render_graded_by_filter();
 			$this->render_score_filter();
 			$this->render_has_feedback_filter();
 			$this->render_date_filter();
@@ -1083,6 +1092,45 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 	}
 
 	/**
+	 * Get the active "graded by" filter
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string 'teacher', 'ai' or ''.
+	 */
+	private function get_graded_by_filter() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter state.
+		$graded_by = isset( $_GET['graded_by'] ) ? sanitize_key( wp_unslash( $_GET['graded_by'] ) ) : '';
+
+		return in_array( $graded_by, [ 'teacher', 'ai' ], true ) ? $graded_by : '';
+	}
+
+	/**
+	 * Render "graded by" filter dropdown
+	 *
+	 * @since 3.0.0
+	 */
+	private function render_graded_by_filter() {
+		$current = $this->get_graded_by_filter();
+		$options = [
+			''        => __( 'Graded by anyone', 'pressprimer-assignment' ),
+			'teacher' => __( 'Graded by teachers', 'pressprimer-assignment' ),
+			'ai'      => __( 'Graded by AI', 'pressprimer-assignment' ),
+		];
+
+		?>
+		<label class="screen-reader-text" for="filter-by-graded-by"><?php esc_html_e( 'Filter by who graded', 'pressprimer-assignment' ); ?></label>
+		<select name="graded_by" id="filter-by-graded-by">
+			<?php foreach ( $options as $value => $label ) : ?>
+				<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $current, $value ); ?>>
+					<?php echo esc_html( $label ); ?>
+				</option>
+			<?php endforeach; ?>
+		</select>
+		<?php
+	}
+
+	/**
 	 * Render score range filter (min/max number inputs)
 	 *
 	 * @since 2.1.0
@@ -1163,7 +1211,7 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 	 * @since 2.1.0
 	 */
 	private function render_reset_link() {
-		$filter_keys = [ 'status', 'assignment', 'result', 'score_min', 'score_max', 'has_feedback', 'submitted_from', 'submitted_to', 's' ];
+		$filter_keys = [ 'status', 'assignment', 'result', 'graded_by', 'score_min', 'score_max', 'has_feedback', 'submitted_from', 'submitted_to', 's' ];
 		$has_filter  = false;
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only filter state for display.
 		foreach ( $filter_keys as $key ) {

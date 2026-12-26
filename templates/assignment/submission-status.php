@@ -233,16 +233,23 @@ if ( ! defined( 'ABSPATH' ) ) {
 		do_action( 'pressprimer_assignment_after_grade_display', $submission, $assignment );
 		?>
 
+		<?php $ppa_by_ai = 'ai' === $submission->get_graded_by(); ?>
 		<?php if ( ! empty( $submission->feedback ) ) : ?>
 			<div class="ppa-feedback">
-				<h4 class="ppa-feedback-heading"><?php esc_html_e( 'Instructor Feedback', 'pressprimer-assignment' ); ?></h4>
+				<h4 class="ppa-feedback-heading"><?php echo $ppa_by_ai ? esc_html__( 'Feedback', 'pressprimer-assignment' ) : esc_html__( 'Instructor Feedback', 'pressprimer-assignment' ); ?></h4>
 				<div class="ppa-feedback-content">
 					<?php echo wp_kses_post( PressPrimer_Assignment_Content_Utils::strip_trailing_empty_paragraphs( wpautop( $submission->feedback ) ) ); ?>
 				</div>
 				<?php if ( ! empty( $formatted_graded_date ) ) : ?>
 					<p class="ppa-form-hint">
 						<?php
-						if ( ! empty( $grader_display_name ) ) {
+						if ( $ppa_by_ai ) {
+							printf(
+								/* translators: %s: date the submission was graded */
+								esc_html__( 'Graded automatically on %s', 'pressprimer-assignment' ),
+								esc_html( $formatted_graded_date )
+							);
+						} elseif ( ! empty( $grader_display_name ) ) {
 							printf(
 								/* translators: %1$s: grader's display name, %2$s: date the submission was graded */
 								esc_html__( 'Graded by %1$s on %2$s', 'pressprimer-assignment' ),
@@ -260,6 +267,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 					</p>
 				<?php endif; ?>
 			</div>
+		<?php elseif ( $ppa_by_ai && ! empty( $formatted_graded_date ) ) : ?>
+			<p class="ppa-form-hint">
+				<?php
+				printf(
+					/* translators: %s: date the submission was graded */
+					esc_html__( 'Graded automatically on %s', 'pressprimer-assignment' ),
+					esc_html( $formatted_graded_date )
+				);
+				?>
+			</p>
 		<?php endif; ?>
 
 	<?php endif; ?>

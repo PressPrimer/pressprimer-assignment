@@ -500,7 +500,7 @@ class PressPrimer_Assignment_REST_Submissions {
 		$select_fields = 's.id, s.uuid, s.assignment_id, s.user_id, s.status,
 			s.submitted_at, s.graded_at, s.returned_at, s.created_at,
 			s.submission_number, s.score, s.max_points_at_grading, s.passed, s.file_count,
-			s.verdict_key, s.verdict_label, s.text_content,
+			s.verdict_key, s.verdict_label, s.graded_by, s.grader_id, s.text_content,
 			a.title AS assignment_title, a.max_points, a.passing_score, a.grading_type,
 			u.display_name AS student_name, u.user_email AS student_email';
 
@@ -534,11 +534,16 @@ class PressPrimer_Assignment_REST_Submissions {
 		// same pipeline as the wp-admin list).
 		$rows = PressPrimer_Assignment_Submission_Rows::prepare( $rows, 'list', $user_id );
 
+		cache_users( array_filter( array_map( 'absint', wp_list_pluck( $rows, 'grader_id' ) ) ) );
+
 		// Format rows.
 		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
 		$items       = array_map(
 			function ( $row ) use ( $date_format ) {
 				$date_value = ! empty( $row->submitted_at ) ? $row->submitted_at : $row->created_at;
+
+				$graded_by = PressPrimer_Assignment_Submission::resolve_graded_by( $row );
+				$grader    = 'teacher' === $graded_by && $row->grader_id ? get_userdata( (int) $row->grader_id ) : false;
 
 				return [
 					'id'                    => (int) $row->id,
@@ -553,6 +558,8 @@ class PressPrimer_Assignment_REST_Submissions {
 					'verdict_key'           => $row->verdict_key,
 					'verdict_label'         => $row->verdict_label,
 					'grade_display'         => PressPrimer_Assignment_Content_Utils::format_grade( $row, $row ),
+					'graded_by'             => $graded_by,
+					'grader_name'           => $grader ? $grader->display_name : null,
 					'file_count'            => (int) $row->file_count,
 					'has_text'              => ! empty( $row->text_content ),
 					'submitted_at'          => $row->submitted_at,
@@ -750,11 +757,7 @@ class PressPrimer_Assignment_REST_Submissions {
 				$return_result = $grading_service->return_submission( $id );
 
 				if ( is_wp_error( $return_result ) ) {
-					return new WP_Error(
-						$return_result->get_error_code(),
-						$return_result->get_error_message(),
-						[ 'status' => 400 ]
-					);
+					return $this->get_save_error( $return_result );
 				}
 
 				$result['status'] = 'returned';
@@ -779,11 +782,7 @@ class PressPrimer_Assignment_REST_Submissions {
 			$result = $grading_service->return_submission( $id );
 
 			if ( is_wp_error( $result ) ) {
-				return new WP_Error(
-					$result->get_error_code(),
-					$result->get_error_message(),
-					[ 'status' => 400 ]
-				);
+				return $this->get_save_error( $result );
 			}
 
 			return $this->get_save_response( [ 'status' => 'returned' ], $id, $extras );

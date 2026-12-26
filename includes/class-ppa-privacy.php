@@ -175,6 +175,13 @@ class PressPrimer_Assignment_Privacy {
 				];
 			}
 
+			if ( 'ai' === PressPrimer_Assignment_Submission::resolve_graded_by( $submission ) ) {
+				$data[] = [
+					'name'  => __( 'Grading method', 'pressprimer-assignment' ),
+					'value' => __( 'Automatic', 'pressprimer-assignment' ),
+				];
+			}
+
 			if ( ! empty( $submission->feedback ) ) {
 				$data[] = [
 					'name'  => __( 'Feedback', 'pressprimer-assignment' ),

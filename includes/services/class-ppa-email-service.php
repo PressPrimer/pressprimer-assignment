@@ -171,6 +171,7 @@ class PressPrimer_Assignment_Email_Service {
 				strtotime( $submission->submitted_at . ' UTC' )
 			),
 			'{site_name}'        => get_bloginfo( 'name' ),
+			'{feedback_intro}'   => self::get_feedback_intro( $submission->get_graded_by() ),
 			'{score_summary}'    => self::build_score_summary_html( $grade, $passed, $has_result ),
 			'{view_url}'         => self::build_button_html(
 				$view_url,
@@ -366,7 +367,7 @@ Your assignment "{assignment_title}" has been graded.
 - Grade: {grade}
 - Status: {passed}
 
-Your instructor has provided feedback. Click the button below to view your complete results.
+{feedback_intro} Click the button below to view your complete results.
 
 {view_url}',
 			'pressprimer-assignment'
@@ -651,6 +652,20 @@ Your instructor has provided feedback. Click the button below to view your compl
 	// =========================================================================
 
 	/**
+	 * Get the sentence that says where the feedback comes from
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string|null $graded_by 'teacher' or 'ai'.
+	 * @return string Sentence.
+	 */
+	private static function get_feedback_intro( $graded_by ) {
+		return 'ai' === $graded_by
+			? __( 'Your submission was graded automatically.', 'pressprimer-assignment' )
+			: __( 'Your instructor has provided feedback.', 'pressprimer-assignment' );
+	}
+
+	/**
 	 * Make a template that shows a score show the grade
 	 *
 	 * Templates saved before 3.0 say "{score} / {max_points}", which has no
@@ -855,6 +870,7 @@ Your instructor has provided feedback. Click the button below to view your compl
 					'{passed}'           => __( 'Passed', 'pressprimer-assignment' ),
 					'{date}'             => wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
 					'{site_name}'        => get_bloginfo( 'name' ),
+					'{feedback_intro}'   => self::get_feedback_intro( 'teacher' ),
 					'{score_summary}'    => self::build_score_summary_html( $sample_grade, true ),
 					'{view_url}'         => self::build_button_html( home_url(), __( 'View Your Grade & Feedback', 'pressprimer-assignment' ) ),
 				];

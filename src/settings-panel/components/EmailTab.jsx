@@ -113,7 +113,7 @@ const DEFAULTS = {
 		'- Grade: {grade}',
 		'- Status: {passed}',
 		'',
-		'Your instructor has provided feedback. Click the button below to view your complete results.',
+		'{feedback_intro} Click the button below to view your complete results.',
 		'',
 		'{view_url}',
 	].join( '\n' ),
@@ -646,6 +646,13 @@ const EmailTab = ( { settings, updateSetting, settingsData } ) => {
 							token="{grade}"
 							description={ __(
 								'Grade: the result, such as "Competent", or the score, such as "85 / 100"',
+								'pressprimer-assignment'
+							) }
+						/>
+						<TokenItem
+							token="{feedback_intro}"
+							description={ __(
+								'"Your instructor has provided feedback." or, for an AI grade, "Your submission was graded automatically."',
 								'pressprimer-assignment'
 							) }
 						/>

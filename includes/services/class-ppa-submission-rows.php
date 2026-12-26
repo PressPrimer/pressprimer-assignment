@@ -187,6 +187,14 @@ class PressPrimer_Assignment_Submission_Rows {
 			];
 		}
 
+		if ( PressPrimer_Assignment_Submission::GRADED_BY_AI === PressPrimer_Assignment_Submission::resolve_graded_by( $row ) ) {
+			$tags[] = [
+				'key'   => 'ai-graded',
+				'label' => __( 'AI', 'pressprimer-assignment' ),
+				'tone'  => 'default',
+			];
+		}
+
 		return $tags;
 	}
 

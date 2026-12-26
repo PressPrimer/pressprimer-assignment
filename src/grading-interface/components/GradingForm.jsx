@@ -56,6 +56,7 @@ import ResultPicker from '../../grading/ResultPicker';
 import { findResult, getResultPreview, getScale } from '../../grading/results';
 import { useHasSlot, useSlotHost } from '../../grading/slots';
 import { STATUS_CONFIG } from '../../grading/status';
+import AutoGradedTag from '../../grading/AutoGradedTag';
 import SubmissionDocuments from '../../grading/SubmissionDocuments';
 import { isField, useShortcuts } from '../../grading/useShortcuts';
 import { useStickyTop } from '../../grading/useStickyTop';
@@ -512,12 +513,12 @@ const GradingForm = ( {
 						status,
 						score: response.score,
 						passed: response.passed,
-						max_points_at_grading: scale
-							? null
-							: assignment.max_points,
+						max_points_at_grading: response.max_points_at_grading,
 						verdict_key: response.verdict_key,
 						verdict_label: response.verdict_label,
 						grade_display: response.grade_display,
+						graded_by: response.graded_by,
+						grader_name: response.grader_name,
 						late_penalty: lateStatus
 							? {
 									...lateStatus,
@@ -919,6 +920,7 @@ const GradingForm = ( {
 							{ STATUS_CONFIG[ submission.status ].label }
 						</Tag>
 					) }
+					<AutoGradedTag submission={ submission } />
 					<GradingSlots
 						id="grading.header.actions"
 						{ ...slotProps }

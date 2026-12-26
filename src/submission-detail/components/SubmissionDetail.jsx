@@ -44,6 +44,7 @@ import { findResult, getScale } from '../../grading/results';
 import ResultTag from '../../grading/ResultTag';
 import { useSlotHost } from '../../grading/slots';
 import { STATUS_CONFIG } from '../../grading/status';
+import AutoGradedTag from '../../grading/AutoGradedTag';
 import SubmissionDocuments from '../../grading/SubmissionDocuments';
 import SubmissionLoader from '../../grading/SubmissionLoader';
 import { getErrorMessage } from '../../shared/utils/errorMessage';
@@ -264,6 +265,7 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 						<Tag color={ statusConfig.color }>
 							{ statusConfig.label }
 						</Tag>
+						<AutoGradedTag submission={ submission } />
 					</Descriptions.Item>
 					<Descriptions.Item
 						label={ __( 'Submitted', 'pressprimer-assignment' ) }

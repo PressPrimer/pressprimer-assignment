@@ -908,7 +908,7 @@ class PressPrimer_Assignment_Statistics_Service {
 			$wpdb->prepare(
 				"SELECT s.id, s.assignment_id, s.user_id, s.status,
 					s.score, s.max_points_at_grading, s.passed, s.verdict_key, s.verdict_label,
-					s.submitted_at, s.text_content, s.file_count,
+					s.graded_by, s.submitted_at, s.text_content, s.file_count,
 					a.title AS assignment_title, a.max_points, a.grading_type
 				FROM {$submissions_table} s
 				INNER JOIN {$assignments_table} a ON s.assignment_id = a.id

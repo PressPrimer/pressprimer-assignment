@@ -116,7 +116,7 @@ class PressPrimer_Assignment_Grading_Queue_Service {
 
 		// Main query with explicit ASC/DESC branches.
 		$select_fields = 's.id, s.uuid, s.assignment_id, s.user_id, s.status,
-			s.submitted_at, s.created_at, s.submission_number,
+			s.submitted_at, s.created_at, s.submission_number, s.graded_by,
 			a.title AS assignment_title, a.max_points';
 
 		$limit_params = array_merge( $query['params'], [ $per_page, $offset ] );

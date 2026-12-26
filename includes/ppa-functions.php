@@ -250,6 +250,74 @@ if ( ! function_exists( 'pressprimer_assignment_get_grade_url' ) ) {
 	}
 }
 
+if ( ! function_exists( 'pressprimer_assignment_grade_submission' ) ) {
+	/**
+	 * Grade a submission, and return it to the student if asked.
+	 *
+	 * Works without a logged-in user, such as in a background job: say who
+	 * grades in $args. Doesn't check whether they may.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int   $submission_id Submission ID.
+	 * @param array $grade {
+	 *     The grade.
+	 *
+	 *     @type float  $score    Score, on an assignment graded with points.
+	 *     @type string $verdict  Key of the result, on a qualitative assignment.
+	 *     @type string $feedback Feedback HTML. Leave it out to keep the stored feedback.
+	 * }
+	 * @param array $args {
+	 *     Optional.
+	 *
+	 *     @type string   $graded_by       'teacher' (default) or 'ai'.
+	 *     @type int      $grader_id       The teacher. Default the current user. Leave it out for 'ai'.
+	 *     @type string[] $expected_status Grade it only while it still has one of these statuses, such as 'submitted'. Otherwise the error is ppa_status_changed.
+	 *     @type array    $ai              For 'ai': 'provider', 'model' and 'suggestion_id'.
+	 *     @type array    $extras          Data for pressprimer_assignment_grading_extras, saved with the grade or not at all.
+	 *     @type bool     $return          Whether to return it to the student too, which emails them.
+	 * }
+	 * @return array|WP_Error 'submission_id', 'status', 'passed' and 'graded_by'. When returning fails, the error, and the grade stays.
+	 */
+	function pressprimer_assignment_grade_submission( $submission_id, array $grade, array $args = [] ) {
+		$service = new PressPrimer_Assignment_Grading_Service();
+		$options = array_intersect_key( $args, array_flip( [ 'graded_by', 'grader_id', 'expected_status', 'ai', 'extras' ] ) );
+		$result  = $service->grade(
+			$submission_id,
+			isset( $grade['score'] ) ? $grade['score'] : null,
+			isset( $grade['feedback'] ) ? $grade['feedback'] : null,
+			0,
+			$options + [
+				'verdict' => isset( $grade['verdict'] ) ? $grade['verdict'] : null,
+				'source'  => 'wrapper',
+			]
+		);
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		$status = PressPrimer_Assignment_Submission::STATUS_GRADED;
+
+		if ( ! empty( $args['return'] ) ) {
+			$returned = $service->return_submission( $submission_id );
+
+			if ( is_wp_error( $returned ) ) {
+				return $returned;
+			}
+
+			$status = PressPrimer_Assignment_Submission::STATUS_RETURNED;
+		}
+
+		return [
+			'submission_id' => $result['submission_id'],
+			'status'        => $status,
+			'passed'        => $result['passed'],
+			'graded_by'     => $result['graded_by'],
+		];
+	}
+}
+
 if ( ! function_exists( 'pressprimer_assignment_get_grading_scale' ) ) {
 	/**
 	 * Get the results a qualitative assignment is graded with.

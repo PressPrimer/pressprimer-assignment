@@ -65,6 +65,22 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 	const STATUS_RETURNED = 'returned';
 
 	/**
+	 * A teacher gave the grade
+	 *
+	 * @since 3.0.0
+	 * @var string
+	 */
+	const GRADED_BY_TEACHER = 'teacher';
+
+	/**
+	 * AI gave the grade
+	 *
+	 * @since 3.0.0
+	 * @var string
+	 */
+	const GRADED_BY_AI = 'ai';
+
+	/**
 	 * Submission UUID
 	 *
 	 * @since 1.0.0
@@ -455,9 +471,10 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 	 *
 	 * @param string   $new_status        Status to set.
 	 * @param string[] $expected_statuses Statuses the submission must still have.
+	 * @param bool     $notify            Whether to fire pressprimer_assignment_submission_updated. False when save() follows.
 	 * @return bool True when the status was changed.
 	 */
-	public function update_status_if( $new_status, array $expected_statuses ) {
+	public function update_status_if( $new_status, array $expected_statuses, $notify = true ) {
 		global $wpdb;
 
 		if ( empty( $this->id ) || ! in_array( $new_status, self::get_valid_statuses(), true ) || empty( $expected_statuses ) ) {
@@ -490,8 +507,10 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 
 		$this->set_stored_value( 'status', $new_status );
 
-		/** This action is documented in includes/models/class-ppa-submission.php */
-		do_action( 'pressprimer_assignment_submission_updated', $this );
+		if ( $notify ) {
+			/** This action is documented in includes/models/class-ppa-submission.php */
+			do_action( 'pressprimer_assignment_submission_updated', $this );
+		}
 
 		return true;
 	}
@@ -647,6 +666,68 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 		$this->meta_json = wp_json_encode( $meta );
 
 		return $this;
+	}
+
+	/**
+	 * Get who gave the grade
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string|null 'teacher', 'ai', or null when it isn't graded.
+	 */
+	public function get_graded_by() {
+		return self::resolve_graded_by( $this );
+	}
+
+	/**
+	 * Get who gave the grade on a submission or a list row
+	 *
+	 * Grades from before 3.0 don't say, and were all given by teachers.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission|object $row Submission, or a row with status and graded_by.
+	 * @return string|null 'teacher', 'ai', or null when it isn't graded.
+	 */
+	public static function resolve_graded_by( $row ) {
+		if ( ! in_array( $row->status, [ self::STATUS_GRADED, self::STATUS_RETURNED ], true ) ) {
+			return null;
+		}
+
+		return isset( $row->graded_by ) && self::GRADED_BY_AI === $row->graded_by ? self::GRADED_BY_AI : self::GRADED_BY_TEACHER;
+	}
+
+	/**
+	 * Get the grader's name
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string|null Display name, or null when it isn't graded, AI graded it or the user is gone.
+	 */
+	public function get_grader_name() {
+		$grader = self::GRADED_BY_TEACHER === $this->get_graded_by() && $this->grader_id ? get_userdata( (int) $this->grader_id ) : false;
+
+		return $grader ? $grader->display_name : null;
+	}
+
+	/**
+	 * Get which AI gave the grade
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array|null 'provider' and 'model', either may be ''. Null when AI didn't grade it.
+	 */
+	public function get_ai_grading() {
+		if ( self::GRADED_BY_AI !== $this->get_graded_by() ) {
+			return null;
+		}
+
+		$ai = (array) $this->get_meta( 'ai_grading', [] );
+
+		return [
+			'provider' => isset( $ai['provider'] ) ? (string) $ai['provider'] : '',
+			'model'    => isset( $ai['model'] ) ? (string) $ai['model'] : '',
+		];
 	}
 
 	/**

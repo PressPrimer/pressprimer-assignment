@@ -45,6 +45,7 @@ class PressPrimer_Assignment_Automator_Loader {
 		new PressPrimer_Assignment_Assignment_Graded( $helpers );
 		new PressPrimer_Assignment_Assignment_Passed( $helpers );
 		new PressPrimer_Assignment_Assignment_Failed( $helpers );
+		new PressPrimer_Assignment_Assignment_Returned( $helpers );
 	}
 
 	/**
@@ -61,5 +62,6 @@ class PressPrimer_Assignment_Automator_Loader {
 		require_once $base_path . 'triggers/class-ppa-assignment-graded.php';
 		require_once $base_path . 'triggers/class-ppa-assignment-passed.php';
 		require_once $base_path . 'triggers/class-ppa-assignment-failed.php';
+		require_once $base_path . 'triggers/class-ppa-assignment-returned.php';
 	}
 }

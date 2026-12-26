@@ -27,7 +27,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class PressPrimer_Assignment_Grading_Service {
 
 	/**
-	 * Whether save_extras() opened a transaction that's still open
+	 * Whether a transaction opened here is still open
 	 *
 	 * @since 3.0.0
 	 * @var bool
@@ -38,7 +38,13 @@ class PressPrimer_Assignment_Grading_Service {
 	 * Grade a submission
 	 *
 	 * Validates the score or result, determines pass/fail, updates the
-	 * submission record, and fires appropriate action hooks.
+	 * submission record, and fires appropriate action hooks. The grader is
+	 * the current user unless $args says otherwise. Doesn't check whether
+	 * they may grade it.
+	 *
+	 * The actions after the grade fire only when the submission becomes
+	 * graded, or its score, result or pass changes. Saving it again with new
+	 * feedback writes just that (3.0).
 	 *
 	 * A qualitative assignment takes a result from its scale
 	 * ($args['verdict']) and no score. The other takes a score and no result.
@@ -52,9 +58,13 @@ class PressPrimer_Assignment_Grading_Service {
 	 * @param array       $args               {
 	 *     Optional. Added in 3.0.0.
 	 *
-	 *     @type string $verdict Key of a result on the assignment's scale. Required on a qualitative assignment.
-	 *     @type array  $extras  Data add-ons sent with the grade, by key.
-	 *     @type string $source  Where the save comes from: 'rest' (default) or 'wrapper'.
+	 *     @type string   $verdict         Key of a result on the assignment's scale. Required on a qualitative assignment.
+	 *     @type int      $grader_id       Who graded it. Default the current user. Leave it out for 'ai'.
+	 *     @type string   $graded_by       'teacher' (default) or 'ai'.
+	 *     @type string[] $expected_status Grade it only while it still has one of these statuses.
+	 *     @type array    $ai              For 'ai': 'provider', 'model' and 'suggestion_id'.
+	 *     @type array    $extras          Data add-ons sent with the grade, by key.
+	 *     @type string   $source          Where the save comes from: 'rest' (default) or 'wrapper'.
 	 * }
 	 * @return array|WP_Error Result array on success, WP_Error on failure.
 	 */
@@ -79,6 +89,17 @@ class PressPrimer_Assignment_Grading_Service {
 			);
 		}
 
+		$expected = isset( $args['expected_status'] ) ? array_map( 'strval', (array) $args['expected_status'] ) : [];
+		$refusal  = $this->check_status( $submission, $expected );
+		if ( is_wp_error( $refusal ) ) {
+			return $refusal;
+		}
+
+		$grader = $this->get_grader( $args );
+		if ( is_wp_error( $grader ) ) {
+			return $grader;
+		}
+
 		// The score, or the result picked from the scale.
 		$verdict = $this->validate_grade( $assignment, $score, isset( $args['verdict'] ) ? $args['verdict'] : null );
 		if ( is_wp_error( $verdict ) ) {
@@ -89,17 +110,254 @@ class PressPrimer_Assignment_Grading_Service {
 		// Sanitize feedback. Null keeps the stored feedback.
 		$feedback = null === $feedback ? null : wp_kses_post( $feedback );
 
-		/**
-		 * Fires before grading a submission.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param int $submission_id The submission ID.
-		 */
-		do_action( 'pressprimer_assignment_before_grade', $submission_id );
+		$before = clone $submission;
+
+		// Claim it before anything else runs. The transaction keeps the claim
+		// to ourselves until the grade is stored.
+		if ( $expected ) {
+			$this->begin_transaction();
+
+			if ( ! $this->claim( $submission, PressPrimer_Assignment_Submission::STATUS_GRADED, $expected ) ) {
+				$this->end_transaction( false );
+				return $this->get_status_changed_error();
+			}
+		}
+
+		try {
+			/**
+			 * Fires before grading a submission.
+			 *
+			 * @since 1.0.0
+			 *
+			 * @param int $submission_id The submission ID.
+			 */
+			do_action( 'pressprimer_assignment_before_grade', $submission_id );
+
+			$written = $this->write_grade( $submission, $before, $assignment, $score, $verdict, $feedback, $grading_time_delta, $grader, $args );
+		} catch ( Throwable $error ) {
+			$this->undo( $submission, $before->status, (bool) $expected );
+			throw $error;
+		}
+
+		if ( is_wp_error( $written ) ) {
+			$this->undo( $submission, $before->status, (bool) $expected );
+			return $written;
+		}
+
+		$score  = null !== $submission->score ? (float) $submission->score : null;
+		$passed = (bool) $submission->passed;
+
+		if ( ! $this->is_same_grade( $before, $submission ) ) {
+			$this->fire_graded( $submission, $assignment, $score, $passed );
+		}
+
+		return [
+			'submission_id'         => $submission_id,
+			'score'                 => $score,
+			'passed'                => $passed,
+			'verdict_key'           => $submission->verdict_key,
+			'verdict_label'         => $submission->verdict_label,
+			'grade_display'         => PressPrimer_Assignment_Content_Utils::format_grade( $submission, $assignment ),
+			'grader_id'             => $submission->grader_id ? (int) $submission->grader_id : null,
+			'graded_by'             => $submission->get_graded_by(),
+			'grader_name'           => $submission->get_grader_name(),
+			'graded_at'             => $submission->graded_at,
+
+			'max_points_at_grading' => null !== $submission->max_points_at_grading ? (float) $submission->max_points_at_grading : null,
+		];
+	}
+
+	/**
+	 * Check that a submission can be graded as it is
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission Submission.
+	 * @param string[]                          $expected   Statuses the caller expects, or none.
+	 * @return true|WP_Error True, or a 409.
+	 */
+	private function check_status( $submission, $expected ) {
+		if ( PressPrimer_Assignment_Submission::STATUS_DRAFT === $submission->status ) {
+			return $this->get_draft_error();
+		}
+
+		if ( $expected && ! in_array( $submission->status, $expected, true ) ) {
+			return $this->get_status_changed_error();
+		}
+
+		// Grading it again would take it back from the student.
+		if ( PressPrimer_Assignment_Submission::STATUS_RETURNED === $submission->status ) {
+			return new WP_Error(
+				'ppa_submission_returned',
+				__( 'This submission has already been returned to the student, so it can\'t be changed.', 'pressprimer-assignment' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Build the 409 for a submission the student hasn't submitted
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return WP_Error Error.
+	 */
+	private function get_draft_error() {
+		return new WP_Error(
+			'ppa_submission_draft',
+			__( 'The student hasn’t submitted this yet, so it can’t be graded.', 'pressprimer-assignment' ),
+			[ 'status' => 409 ]
+		);
+	}
+
+	/**
+	 * Build the 409 for a submission whose status isn't the expected one
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return WP_Error Error.
+	 */
+	private function get_status_changed_error() {
+		return new WP_Error(
+			'ppa_status_changed',
+			__( 'This submission changed in the meantime, so nothing was saved.', 'pressprimer-assignment' ),
+			[ 'status' => 409 ]
+		);
+	}
+
+	/**
+	 * Work out who is grading
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array $args As for grade().
+	 * @return array|WP_Error 'graded_by', 'grader_id' (null for AI) and 'ai' (null for a teacher), or an error.
+	 */
+	private function get_grader( $args ) {
+		$graded_by = isset( $args['graded_by'] ) ? $args['graded_by'] : PressPrimer_Assignment_Submission::GRADED_BY_TEACHER;
+		$grader_id = isset( $args['grader_id'] ) ? absint( $args['grader_id'] ) : null;
+
+		if ( PressPrimer_Assignment_Submission::GRADED_BY_AI === $graded_by && null === $grader_id ) {
+			$ai   = isset( $args['ai'] ) ? (array) $args['ai'] : [];
+			$text = static function ( $key ) use ( $ai ) {
+				return isset( $ai[ $key ] ) && is_scalar( $ai[ $key ] ) ? sanitize_text_field( (string) $ai[ $key ] ) : '';
+			};
+
+			return [
+				'graded_by' => $graded_by,
+				'grader_id' => null,
+				'ai'        => [
+					'provider'      => $text( 'provider' ),
+					'model'         => $text( 'model' ),
+					'suggestion_id' => $text( 'suggestion_id' ),
+				],
+			];
+		}
+
+		if ( PressPrimer_Assignment_Submission::GRADED_BY_TEACHER !== $graded_by ) {
+			return new WP_Error(
+				'ppa_invalid_grader',
+				__( 'A grade is given by a teacher, or by AI without a user.', 'pressprimer-assignment' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		$grader_id = null === $grader_id ? get_current_user_id() : $grader_id;
+
+		if ( ! $grader_id || ! get_userdata( $grader_id ) ) {
+			return new WP_Error(
+				'ppa_no_grader',
+				__( 'There’s no user to record as the grader.', 'pressprimer-assignment' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		return [
+			'graded_by' => $graded_by,
+			'grader_id' => $grader_id,
+			'ai'        => null,
+		];
+	}
+
+	/**
+	 * Change the status, only while it's an expected one
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission Submission.
+	 * @param string                            $status     New status.
+	 * @param string[]                          $expected   Statuses it must still have.
+	 * @return bool False when it had another status. The submission has that one then.
+	 */
+	private function claim( $submission, $status, $expected ) {
+		// Changing a status to itself changes no row, so it looks like a refusal.
+		return $submission->update_status_if( $status, $expected, false )
+			|| ( $status === $submission->status && in_array( $status, $expected, true ) );
+	}
+
+	/**
+	 * Put back what a grade that wasn't stored changed
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission Submission.
+	 * @param string                            $status     Its status before.
+	 * @param bool                              $claimed    Whether the status was changed already.
+	 */
+	private function undo( $submission, $status, $claimed ) {
+		$this->end_transaction( false );
+
+		// For database tables without transactions.
+		if ( $claimed && PressPrimer_Assignment_Submission::STATUS_GRADED !== $status ) {
+			$submission->update_status_if( $status, [ PressPrimer_Assignment_Submission::STATUS_GRADED ], false );
+		}
+	}
+
+	/**
+	 * Check whether two states of a submission have the same grade
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $before Before.
+	 * @param PressPrimer_Assignment_Submission $after  After.
+	 * @return bool False when it became graded, or its score, result or pass changed.
+	 */
+	private function is_same_grade( $before, $after ) {
+		if ( PressPrimer_Assignment_Submission::STATUS_GRADED !== $before->status || null === $before->passed || (int) $before->passed !== (int) $after->passed ) {
+			return false;
+		}
+
+		if ( null === $before->score || null === $after->score ) {
+			return $before->score === $after->score && $before->verdict_key === $after->verdict_key;
+		}
+
+		// As the column stores it: two decimals.
+		return round( (float) $before->score, 2 ) === round( (float) $after->score, 2 ) && $before->verdict_key === $after->verdict_key;
+	}
+
+	/**
+	 * Write a checked grade
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission         Submission. Has the new grade afterwards.
+	 * @param PressPrimer_Assignment_Submission $before             The submission as it was before this grade.
+	 * @param PressPrimer_Assignment_Assignment $assignment         Its assignment.
+	 * @param float|null                        $score              Score before any late penalty.
+	 * @param array|null                        $verdict            Result from the scale.
+	 * @param string|null                       $feedback           Sanitized feedback, or null to keep the stored feedback.
+	 * @param int                               $grading_time_delta Seconds to add.
+	 * @param array                             $grader             From get_grader().
+	 * @param array                             $args               As for grade().
+	 * @return true|WP_Error True, or why it wasn't stored.
+	 */
+	private function write_grade( $submission, $before, $assignment, $score, $verdict, $feedback, $grading_time_delta, $grader, $args ) {
+		$submission_id = (int) $submission->id;
 
 		// Add-on data and the grade are saved together, or not at all.
-		$extras_result = $this->save_extras( $submission, $args );
+		$extras_result = $this->save_extras( $submission, $args, $grader );
 
 		if ( is_wp_error( $extras_result ) ) {
 			return $extras_result;
@@ -148,11 +406,6 @@ class PressPrimer_Assignment_Grading_Service {
 		// Update submission record.
 		$submission->status = PressPrimer_Assignment_Submission::STATUS_GRADED;
 		$submission->score  = $score;
-		// Snapshot the assignment's max_points at the moment of grading
-		// so historical percentages don't shift if an admin later edits
-		// the assignment's max. The Statistics queries divide by this
-		// column (falling back to a.max_points for pre-1.10 rows).
-		$submission->max_points_at_grading = $verdict ? null : (float) $assignment->max_points;
 		// The label is a snapshot too: renaming the result later doesn't
 		// change grades already given.
 		$submission->verdict_key   = $verdict ? $verdict['key'] : null;
@@ -160,9 +413,29 @@ class PressPrimer_Assignment_Grading_Service {
 		if ( null !== $feedback ) {
 			$submission->feedback = $feedback;
 		}
-		$submission->passed    = $passed ? 1 : 0;
-		$submission->grader_id = get_current_user_id();
-		$submission->graded_at = current_time( 'mysql', true );
+		$submission->passed = $passed ? 1 : 0;
+
+		$same_grade = $this->is_same_grade( $before, $submission );
+
+		// Only new feedback leaves these alone.
+		if ( ! $same_grade ) {
+			// Snapshot the assignment's max_points at the moment of grading
+			// so historical percentages don't shift if an admin later edits
+			// the assignment's max. The Statistics queries divide by this
+			// column (falling back to a.max_points for pre-1.10 rows).
+			$submission->max_points_at_grading = $verdict ? null : (float) $assignment->max_points;
+		}
+
+		// A teacher who saves an AI grade as it is takes it over.
+		if ( ! $same_grade || $grader['graded_by'] !== $before->get_graded_by() ) {
+			$submission->grader_id = $grader['grader_id'];
+			$submission->graded_by = $grader['graded_by'];
+			$submission->graded_at = current_time( 'mysql', true );
+
+			if ( null !== $grader['ai'] || null !== $submission->get_meta( 'ai_grading' ) ) {
+				$submission->set_meta( 'ai_grading', $grader['ai'] );
+			}
+		}
 
 		// Accumulate active grading time.
 		$grading_time_delta = absint( $grading_time_delta );
@@ -177,9 +450,21 @@ class PressPrimer_Assignment_Grading_Service {
 		// email, never happens for a grade that's undone.
 		$this->end_transaction( ! is_wp_error( $save_result ) );
 
-		if ( is_wp_error( $save_result ) ) {
-			return $save_result;
-		}
+		return is_wp_error( $save_result ) ? $save_result : true;
+	}
+
+	/**
+	 * Tell everyone about a new grade
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission Graded submission.
+	 * @param PressPrimer_Assignment_Assignment $assignment Its assignment.
+	 * @param float|null                        $score      Final score, or null for a result.
+	 * @param bool                              $passed     Whether it passed.
+	 */
+	private function fire_graded( $submission, $assignment, $score, $passed ) {
+		$submission_id = (int) $submission->id;
 
 		// Update assignment graded count.
 		$assignment->update_graded_count();
@@ -188,7 +473,8 @@ class PressPrimer_Assignment_Grading_Service {
 		 * Fires after grading a submission.
 		 *
 		 * @since 1.0.0
-		 * @since 3.0.0 $score is null for a qualitative grade.
+		 * @since 3.0.0 $score is null for a qualitative grade. Fires once per change of the grade, and there may be
+		 *              no logged-in user: read 'graded_by' and 'grader_id' from the submission.
 		 *
 		 * @param int        $submission_id The submission ID.
 		 * @param float|null $score         The score.
@@ -200,7 +486,8 @@ class PressPrimer_Assignment_Grading_Service {
 		 * Fires when a submission is graded.
 		 *
 		 * @since 1.0.0
-		 * @since 3.0.0 $score is null for a qualitative grade.
+		 * @since 3.0.0 $score is null for a qualitative grade. Fires once per change of the grade, and there may be
+		 *              no logged-in user: read 'graded_by' and 'grader_id' from the submission.
 		 *
 		 * @param int        $submission_id The submission ID.
 		 * @param float|null $score         The score awarded.
@@ -231,7 +518,7 @@ class PressPrimer_Assignment_Grading_Service {
 				'passed'        => $passed,
 				'verdict_key'   => $submission->verdict_key,
 				'assignment_id' => $submission->assignment_id,
-			]
+			] + $this->get_log_grader( $submission )
 		);
 
 		// Fire passed or failed action.
@@ -258,17 +545,21 @@ class PressPrimer_Assignment_Grading_Service {
 			 */
 			do_action( 'pressprimer_assignment_submission_failed', $submission_id, $score );
 		}
+	}
 
-		return [
-			'submission_id' => $submission_id,
-			'score'         => $score,
-			'passed'        => $passed,
-			'verdict_key'   => $submission->verdict_key,
-			'verdict_label' => $submission->verdict_label,
-			'grade_display' => PressPrimer_Assignment_Content_Utils::format_grade( $submission, $assignment ),
-			'grader_id'     => $submission->grader_id,
-			'graded_at'     => $submission->graded_at,
-		];
+	/**
+	 * Get who graded a submission, for the audit log
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission Submission.
+	 * @return array 'graded_by', and for AI 'ai' with 'provider' and 'model'.
+	 */
+	private function get_log_grader( $submission ) {
+		$ai   = $submission->get_ai_grading();
+		$data = [ 'graded_by' => $submission->get_graded_by() ];
+
+		return $ai ? $data + [ 'ai' => $ai ] : $data;
 	}
 
 	/**
@@ -345,6 +636,10 @@ class PressPrimer_Assignment_Grading_Service {
 	 * @return true|WP_Error True, or why it wasn't saved.
 	 */
 	public function save_feedback( $submission, $feedback, $grading_time_delta = 0, $args = [] ) {
+		if ( PressPrimer_Assignment_Submission::STATUS_DRAFT === $submission->status ) {
+			return $this->get_draft_error();
+		}
+
 		$extras_result = $this->save_extras( $submission, $args );
 
 		if ( is_wp_error( $extras_result ) ) {
@@ -375,20 +670,17 @@ class PressPrimer_Assignment_Grading_Service {
 	 *
 	 * @param PressPrimer_Assignment_Submission $submission Submission.
 	 * @param array                             $args       As for grade().
+	 * @param array|null                        $grader     From get_grader(). Null for the current user.
 	 * @return true|WP_Error True, or the first add-on's error. The transaction is closed then.
 	 */
-	private function save_extras( $submission, $args ) {
-		global $wpdb;
-
+	private function save_extras( $submission, $args, $grader = null ) {
 		$extras = isset( $args['extras'] ) ? (array) $args['extras'] : [];
 
 		if ( ! $extras ) {
 			return true;
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query( 'START TRANSACTION' );
-		$this->in_transaction = true;
+		$this->begin_transaction();
 
 		/**
 		 * Filters the result of saving the data add-ons sent with a grade.
@@ -407,7 +699,7 @@ class PressPrimer_Assignment_Grading_Service {
 		 * @param true|WP_Error                     $result     True so far, or another add-on's error.
 		 * @param array                             $extras     Data by key.
 		 * @param PressPrimer_Assignment_Submission $submission Submission, before the new grade.
-		 * @param int                               $user_id    Who is grading.
+		 * @param int                               $user_id    Who is grading, or 0 for AI.
 		 * @param array                             $context    {
 		 *     @type string $graded_by 'teacher' or 'ai'.
 		 *     @type bool   $regrade   Whether a returned grade is being changed.
@@ -420,9 +712,9 @@ class PressPrimer_Assignment_Grading_Service {
 				true,
 				$extras,
 				$submission,
-				get_current_user_id(),
+				$grader ? (int) $grader['grader_id'] : get_current_user_id(),
 				[
-					'graded_by' => 'teacher',
+					'graded_by' => $grader ? $grader['graded_by'] : PressPrimer_Assignment_Submission::GRADED_BY_TEACHER,
 					'regrade'   => false,
 					'source'    => isset( $args['source'] ) ? $args['source'] : 'rest',
 				]
@@ -446,7 +738,25 @@ class PressPrimer_Assignment_Grading_Service {
 	}
 
 	/**
-	 * Close the transaction, if save_extras() opened one
+	 * Open a transaction, unless one is open already
+	 *
+	 * A second START TRANSACTION would commit the first.
+	 *
+	 * @since 3.0.0
+	 */
+	private function begin_transaction() {
+		global $wpdb;
+
+		if ( ! $this->in_transaction ) {
+			$this->in_transaction = true;
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->query( 'START TRANSACTION' );
+		}
+	}
+
+	/**
+	 * Close the transaction, if one is open
 	 *
 	 * @since 3.0.0
 	 *
@@ -619,10 +929,15 @@ class PressPrimer_Assignment_Grading_Service {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $submission_id Submission ID.
+	 * @param int   $submission_id Submission ID.
+	 * @param array $args          {
+	 *     Optional. Added in 3.0.0.
+	 *
+	 *     @type string[] $expected_status Return it only while it still has one of these statuses. It must be graded in any case.
+	 * }
 	 * @return bool|WP_Error True on success, WP_Error on failure.
 	 */
-	public function return_submission( $submission_id ) {
+	public function return_submission( $submission_id, $args = [] ) {
 		$submission_id = absint( $submission_id );
 
 		$submission = PressPrimer_Assignment_Submission::get( $submission_id );
@@ -631,6 +946,10 @@ class PressPrimer_Assignment_Grading_Service {
 				'pressprimer_assignment_submission_not_found',
 				__( 'Submission not found.', 'pressprimer-assignment' )
 			);
+		}
+
+		if ( ! empty( $args['expected_status'] ) && ! in_array( $submission->status, (array) $args['expected_status'], true ) ) {
+			return $this->get_status_changed_error();
 		}
 
 		// Its grade is a result, so there must be one. Checked first, because
@@ -648,13 +967,18 @@ class PressPrimer_Assignment_Grading_Service {
 			);
 		}
 
-		// Update status to returned.
-		$submission->status      = PressPrimer_Assignment_Submission::STATUS_RETURNED;
+		// Only while it's still graded, so two requests at once return it, and
+		// email the student, once.
+		if ( ! $this->claim( $submission, PressPrimer_Assignment_Submission::STATUS_RETURNED, [ PressPrimer_Assignment_Submission::STATUS_GRADED ] ) ) {
+			return $this->get_status_changed_error();
+		}
+
 		$submission->returned_at = current_time( 'mysql', true );
 
 		$result = $submission->save();
 
 		if ( is_wp_error( $result ) ) {
+			$submission->update_status_if( PressPrimer_Assignment_Submission::STATUS_GRADED, [ PressPrimer_Assignment_Submission::STATUS_RETURNED ], false );
 			return $result;
 		}
 
@@ -680,7 +1004,7 @@ class PressPrimer_Assignment_Grading_Service {
 			[
 				'assignment_id' => $submission->assignment_id,
 				'user_id'       => $submission->user_id,
-			]
+			] + $this->get_log_grader( $submission )
 		);
 
 		return true;
