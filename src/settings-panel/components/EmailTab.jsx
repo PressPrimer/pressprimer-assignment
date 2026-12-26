@@ -110,7 +110,7 @@ const DEFAULTS = {
 		'',
 		'Your assignment "{assignment_title}" has been graded.',
 		'',
-		'- Score: {score} / {max_points}',
+		'- Grade: {grade}',
 		'- Status: {passed}',
 		'',
 		'Your instructor has provided feedback. Click the button below to view your complete results.',
@@ -643,16 +643,23 @@ const EmailTab = ( { settings, updateSetting, settingsData } ) => {
 							) }
 						/>
 						<TokenItem
+							token="{grade}"
+							description={ __(
+								'Grade: the result, such as "Competent", or the score, such as "85 / 100"',
+								'pressprimer-assignment'
+							) }
+						/>
+						<TokenItem
 							token="{score}"
 							description={ __(
-								'Score achieved',
+								'Score achieved, or the result when there are no points',
 								'pressprimer-assignment'
 							) }
 						/>
 						<TokenItem
 							token="{max_points}"
 							description={ __(
-								'Maximum points possible',
+								'Maximum points possible, or empty when there are no points',
 								'pressprimer-assignment'
 							) }
 						/>
@@ -666,7 +673,7 @@ const EmailTab = ( { settings, updateSetting, settingsData } ) => {
 						<TokenItem
 							token="{score_summary}"
 							description={ __(
-								'Visual score summary box with pass/fail',
+								'Visual summary box with the grade and pass/fail',
 								'pressprimer-assignment'
 							) }
 						/>

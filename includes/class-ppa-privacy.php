@@ -114,7 +114,7 @@ class PressPrimer_Assignment_Privacy {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$submissions = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT s.*, a.title AS assignment_title
+				"SELECT s.*, a.title AS assignment_title, a.max_points
 				FROM {$submissions_table} s
 				LEFT JOIN {$assignments_table} a ON s.assignment_id = a.id
 				WHERE s.user_id = %d
@@ -165,10 +165,13 @@ class PressPrimer_Assignment_Privacy {
 				];
 			}
 
-			if ( null !== $submission->score ) {
+			$grade = PressPrimer_Assignment_Content_Utils::format_grade( $submission, $submission );
+			if ( '' !== $grade ) {
 				$data[] = [
-					'name'  => __( 'Score', 'pressprimer-assignment' ),
-					'value' => $submission->score,
+					'name'  => ! empty( $submission->verdict_key )
+						? __( 'Result', 'pressprimer-assignment' )
+						: __( 'Score', 'pressprimer-assignment' ),
+					'value' => $grade,
 				];
 			}
 

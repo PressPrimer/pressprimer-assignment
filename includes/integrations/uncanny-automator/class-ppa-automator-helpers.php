@@ -77,6 +77,8 @@ class PressPrimer_Assignment_Automator_Helpers {
 			'POINTS_POSSIBLE'  => '',
 			'PASSING_SCORE'    => '',
 			'PASSED'           => '',
+			'VERDICT'          => '',
+			'VERDICT_KEY'      => '',
 			'SUBMISSION_TYPE'  => '',
 			'FILE_COUNT'       => '',
 			'STUDENT_NOTES'    => '',
@@ -88,8 +90,11 @@ class PressPrimer_Assignment_Automator_Helpers {
 		if ( $assignment ) {
 			$data['ASSIGNMENT_ID']    = $assignment->id ?? '';
 			$data['ASSIGNMENT_TITLE'] = $assignment->title ?? '';
-			$data['POINTS_POSSIBLE']  = $assignment->max_points ?? 0;
-			$data['PASSING_SCORE']    = $assignment->passing_score ?? 0;
+
+			if ( ! $assignment->is_qualitative() ) {
+				$data['POINTS_POSSIBLE'] = $submission->max_points_at_grading ?? $assignment->max_points ?? 0;
+				$data['PASSING_SCORE']   = $assignment->passing_score ?? 0;
+			}
 		}
 
 		// Get submission data.
@@ -110,12 +115,18 @@ class PressPrimer_Assignment_Automator_Helpers {
 
 			// Score data.
 			$score      = $submission->score;
-			$max_points = $assignment->max_points ?? 0;
+			$max_points = $submission->max_points_at_grading ?? $assignment->max_points ?? 0;
 
 			if ( null !== $score ) {
 				$data['POINTS_EARNED'] = $score;
 				$data['SCORE']         = $max_points > 0 ? round( ( $score / $max_points ) * 100 ) : 0;
 				$data['SCORE_PERCENT'] = $data['SCORE'] . '%';
+			}
+
+			// Result, on assignments graded with results such as "Competent".
+			if ( ! empty( $submission->verdict_key ) ) {
+				$data['VERDICT']     = \PressPrimer_Assignment_Content_Utils::format_grade( $submission );
+				$data['VERDICT_KEY'] = $submission->verdict_key;
 			}
 
 			// Pass/fail.
@@ -150,11 +161,11 @@ class PressPrimer_Assignment_Automator_Helpers {
 		$assignment = null;
 
 		if ( class_exists( 'PressPrimer_Assignment_Submission' ) ) {
-			$submission = \PressPrimer_Assignment_Submission::find_by_id( absint( $submission_id ) );
+			$submission = \PressPrimer_Assignment_Submission::get( absint( $submission_id ) );
 		}
 
 		if ( $submission && class_exists( 'PressPrimer_Assignment_Assignment' ) ) {
-			$assignment = \PressPrimer_Assignment_Assignment::find_by_id( absint( $submission->assignment_id ) );
+			$assignment = \PressPrimer_Assignment_Assignment::get( absint( $submission->assignment_id ) );
 		}
 
 		return array( $submission, $assignment );
@@ -164,7 +175,7 @@ class PressPrimer_Assignment_Automator_Helpers {
 	 * Get token definitions for the Submitted trigger
 	 *
 	 * Excludes grading-related tokens (score, points earned, passed,
-	 * feedback) that are not available at submission time.
+	 * result, feedback) that are not available at submission time.
 	 *
 	 * @since 1.0.0
 	 *
@@ -172,7 +183,7 @@ class PressPrimer_Assignment_Automator_Helpers {
 	 * @return array Modified tokens.
 	 */
 	public function get_submission_token_definitions( $tokens ) {
-		$grading_tokens = array( 'SCORE', 'SCORE_PERCENT', 'POINTS_EARNED', 'PASSED', 'FEEDBACK' );
+		$grading_tokens = array( 'SCORE', 'SCORE_PERCENT', 'POINTS_EARNED', 'PASSED', 'VERDICT', 'VERDICT_KEY', 'FEEDBACK' );
 
 		return $this->get_token_definitions( $tokens, $grading_tokens );
 	}
@@ -246,6 +257,16 @@ class PressPrimer_Assignment_Automator_Helpers {
 			array(
 				'tokenId'   => 'PASSED',
 				'tokenName' => esc_attr__( 'Passed (Yes/No)', 'pressprimer-assignment' ),
+				'tokenType' => 'text',
+			),
+			array(
+				'tokenId'   => 'VERDICT',
+				'tokenName' => esc_attr__( 'Result (such as Competent)', 'pressprimer-assignment' ),
+				'tokenType' => 'text',
+			),
+			array(
+				'tokenId'   => 'VERDICT_KEY',
+				'tokenName' => esc_attr__( 'Result key', 'pressprimer-assignment' ),
 				'tokenType' => 'text',
 			),
 			array(

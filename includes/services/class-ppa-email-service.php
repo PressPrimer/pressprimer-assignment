@@ -149,20 +149,29 @@ class PressPrimer_Assignment_Email_Service {
 			? __( 'Passed', 'pressprimer-assignment' )
 			: __( 'Did not pass', 'pressprimer-assignment' );
 
+		$has_result = ! empty( $submission->verdict_key );
+		$grade      = PressPrimer_Assignment_Content_Utils::format_grade( $submission, $assignment );
+
+		if ( $has_result ) {
+			$subject_template = self::use_grade_token( $subject_template );
+			$body_template    = self::use_grade_token( $body_template );
+		}
+
 		// Build token replacements.
 		$tokens = [
 			'{first_name}'       => $first_name,
 			'{student_name}'     => $user->display_name,
 			'{assignment_title}' => $assignment->title,
-			'{score}'            => PressPrimer_Assignment_Content_Utils::format_points( $submission->score ),
-			'{max_points}'       => PressPrimer_Assignment_Content_Utils::format_points( $assignment->max_points ),
+			'{grade}'            => $grade,
+			'{score}'            => $has_result ? $grade : PressPrimer_Assignment_Content_Utils::format_points( $submission->score ),
+			'{max_points}'       => $has_result ? '' : PressPrimer_Assignment_Content_Utils::format_points( $submission->max_points_at_grading ?? $assignment->max_points ),
 			'{passed}'           => $passed_text,
 			'{date}'             => wp_date(
 				get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
 				strtotime( $submission->submitted_at . ' UTC' )
 			),
 			'{site_name}'        => get_bloginfo( 'name' ),
-			'{score_summary}'    => self::build_score_summary_html( $submission, $assignment ),
+			'{score_summary}'    => self::build_score_summary_html( $grade, $passed, $has_result ),
 			'{view_url}'         => self::build_button_html(
 				$view_url,
 				__( 'View Your Grade & Feedback', 'pressprimer-assignment' )
@@ -170,8 +179,12 @@ class PressPrimer_Assignment_Email_Service {
 		];
 
 		// Replace tokens.
-		$subject   = str_replace( array_keys( $tokens ), array_values( $tokens ), $subject_template );
-		$body_text = str_replace( array_keys( $tokens ), array_values( $tokens ), $body_template );
+		$subject = strtr( $subject_template, $tokens );
+
+		// A result's name is plain text; the body is HTML.
+		$tokens['{grade}'] = esc_html( $grade );
+		$tokens['{score}'] = $has_result ? esc_html( $grade ) : $tokens['{score}'];
+		$body_text         = strtr( $body_template, $tokens );
 
 		$html_body = self::build_html_email_from_template( $body_text );
 
@@ -350,7 +363,7 @@ Hi {first_name},
 
 Your assignment "{assignment_title}" has been graded.
 
-- Score: {score} / {max_points}
+- Grade: {grade}
 - Status: {passed}
 
 Your instructor has provided feedback. Click the button below to view your complete results.
@@ -638,49 +651,58 @@ Your instructor has provided feedback. Click the button below to view your compl
 	// =========================================================================
 
 	/**
-	 * Build score summary HTML box
+	 * Make a template that shows a score show the grade
 	 *
-	 * Creates a visual score box similar to Quiz's results summary.
-	 * Shows score, max points, and pass/fail status with color coding.
+	 * Templates saved before 3.0 say "{score} / {max_points}", which has no
+	 * meaning for a result such as "Competent". Formatting around the tokens
+	 * is kept.
 	 *
-	 * @since 1.0.0
+	 * @since 3.0.0
 	 *
-	 * @param PressPrimer_Assignment_Submission $submission Submission object.
-	 * @param PressPrimer_Assignment_Assignment $assignment Assignment object.
-	 * @return string HTML for score summary.
+	 * @param string $template Subject or body template.
+	 * @return string Template with {grade}.
 	 */
-	private static function build_score_summary_html( $submission, $assignment ) {
-		$passed       = (bool) $submission->passed;
-		$passed_color = $passed ? '#10b981' : '#ef4444';
-		$passed_bg    = $passed ? '#f0fdf4' : '#fef2f2';
-		$passed_text  = $passed
-			? __( 'PASSED', 'pressprimer-assignment' )
-			: __( 'DID NOT PASS', 'pressprimer-assignment' );
+	private static function use_grade_token( $template ) {
+		$gap = '((?:\s|&nbsp;|\x{00A0}|<\/?[a-z][^<>]*>)*)';
 
-		$score_display = PressPrimer_Assignment_Content_Utils::format_points( $submission->score )
-			. ' / ' . PressPrimer_Assignment_Content_Utils::format_points( $assignment->max_points );
-
-		$html  = '<div style="background-color: ' . esc_attr( $passed_bg ) . '; border: 2px solid ' . esc_attr( $passed_color ) . '; border-radius: 8px; padding: 20px; text-align: center; margin: 20px 0;">';
-		$html .= '<div style="font-size: 36px; font-weight: 700; color: #1a1a1a; margin: 0 0 10px;">' . esc_html( $score_display ) . '</div>';
-		$html .= '<div style="display: inline-block; padding: 8px 20px; background-color: ' . esc_attr( $passed_color ) . '; color: #ffffff; border-radius: 4px; font-weight: 600; font-size: 14px;">' . esc_html( $passed_text ) . '</div>';
-		$html .= '</div>';
-
-		return $html;
+		return preg_replace( '/\{score\}' . $gap . '\/' . $gap . '\{max_points\}/iu', '{grade}$1$2', $template ) ?? $template;
 	}
 
 	/**
-	 * Build test score summary HTML
+	 * Build score summary HTML box
 	 *
-	 * Creates a sample score summary for test emails.
+	 * Creates a visual score box similar to Quiz's results summary.
+	 * Shows the grade, with a pass/fail status when it's a score. A result
+	 * such as "Competent" says that itself.
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Takes the formatted grade.
 	 *
-	 * @return string HTML for test score summary.
+	 * @param string $grade     Grade as plain text.
+	 * @param bool   $passed    Whether it passed.
+	 * @param bool   $is_result Whether it's a result rather than a score.
+	 * @return string HTML for score summary.
 	 */
-	private static function build_test_score_summary_html() {
-		$html  = '<div style="background-color: #f0fdf4; border: 2px solid #10b981; border-radius: 8px; padding: 20px; text-align: center; margin: 20px 0;">';
-		$html .= '<div style="font-size: 36px; font-weight: 700; color: #1a1a1a; margin: 0 0 10px;">85 / 100</div>';
-		$html .= '<div style="display: inline-block; padding: 8px 20px; background-color: #10b981; color: #ffffff; border-radius: 4px; font-weight: 600; font-size: 14px;">' . esc_html__( 'PASSED', 'pressprimer-assignment' ) . '</div>';
+	private static function build_score_summary_html( $grade, $passed, $is_result = false ) {
+		$color = '#10b981';
+		$bg    = '#f0fdf4';
+
+		if ( ! $passed ) {
+			// A result that doesn't pass isn't an error.
+			$color = $is_result ? '#f59e0b' : '#ef4444';
+			$bg    = $is_result ? '#fffbeb' : '#fef2f2';
+		}
+
+		$html  = '<div style="background-color: ' . esc_attr( $bg ) . '; border: 2px solid ' . esc_attr( $color ) . '; border-radius: 8px; padding: 20px; text-align: center; margin: 20px 0;">';
+		$html .= '<div style="font-size: ' . ( $is_result ? '28px; line-height: 1.3; margin: 0' : '36px; margin: 0 0 10px' ) . '; font-weight: 700; color: #1a1a1a;">' . esc_html( $grade ) . '</div>';
+
+		if ( ! $is_result ) {
+			$passed_text = $passed
+				? __( 'PASSED', 'pressprimer-assignment' )
+				: __( 'DID NOT PASS', 'pressprimer-assignment' );
+			$html       .= '<div style="display: inline-block; padding: 8px 20px; background-color: ' . esc_attr( $color ) . '; color: #ffffff; border-radius: 4px; font-weight: 600; font-size: 14px;">' . esc_html( $passed_text ) . '</div>';
+		}
+
 		$html .= '</div>';
 
 		return $html;
@@ -820,16 +842,20 @@ Your instructor has provided feedback. Click the button below to view your compl
 					? $settings['email_grade_body']
 					: self::get_default_grade_body();
 
+				/* translators: 1: points earned, 2: maximum points */
+				$sample_grade = sprintf( __( '%1$s / %2$s', 'pressprimer-assignment' ), '85', '100' );
+
 				$tokens = [
 					'{first_name}'       => $first_name,
 					'{student_name}'     => $current_user->display_name ?: __( 'Test Student', 'pressprimer-assignment' ),
 					'{assignment_title}' => __( 'Sample Assignment', 'pressprimer-assignment' ),
+					'{grade}'            => $sample_grade,
 					'{score}'            => '85',
 					'{max_points}'       => '100',
 					'{passed}'           => __( 'Passed', 'pressprimer-assignment' ),
 					'{date}'             => wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
 					'{site_name}'        => get_bloginfo( 'name' ),
-					'{score_summary}'    => self::build_test_score_summary_html(),
+					'{score_summary}'    => self::build_score_summary_html( $sample_grade, true ),
 					'{view_url}'         => self::build_button_html( home_url(), __( 'View Your Grade & Feedback', 'pressprimer-assignment' ) ),
 				];
 				break;

@@ -110,6 +110,9 @@ class PressPrimer_Assignment_Assignment_Failed extends \Uncanny_Automator\Recipe
 			return false;
 		}
 
+		// The recipe runs for the student, not for the teacher who's grading.
+		$this->set_user_id( (int) $submission->user_id );
+
 		// Any assignment.
 		if ( '-1' === $selected || -1 === (int) $selected ) {
 			return true;
