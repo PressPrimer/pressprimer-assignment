@@ -13,6 +13,8 @@ import { announce } from './announcer';
 import Section from './components/Section';
 import { registerHomeCard, registerScreen } from './registry';
 import { navigate, setNavigationGuard } from './router';
+import Home from './screens/Home';
+import MySubmissions from './screens/MySubmissions';
 import ShellApp from './ShellApp';
 import './style.css';
 import { getPopupContainer, getTheme } from './theme';
@@ -30,6 +32,9 @@ window.PPA.shell = {
 	getPopupContainer,
 	components: { Section },
 };
+
+registerScreen( 'home', Home );
+registerScreen( 'my-submissions', MySubmissions );
 
 function start(): void {
 	const container = document.getElementById( 'ppa-shell' );

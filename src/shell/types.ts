@@ -112,6 +112,48 @@ export interface ShellApi {
 	components: { Section: ComponentType< SectionProps > };
 }
 
+/** An Error, or the object apiFetch rejects with. */
+export interface ApiError {
+	name?: string;
+	code?: string;
+	data?: { status?: number };
+}
+
+/** 'grading' is also work that is graded but not returned yet. */
+export type SubmissionStatus = 'submitted' | 'grading' | 'returned';
+
+/** A submission in a list, from /ppa/v1/my-submissions. */
+export interface SubmissionItem {
+	id: number;
+	assignment_id: number;
+	assignment_title: string;
+	submission_number: number;
+	status: SubmissionStatus;
+	/** UTC, for sorting. */
+	submitted_at: string | null;
+	submitted_display: string;
+	is_late: boolean;
+	/** Null until it's returned. */
+	grade: {
+		grade_display: string;
+		is_result: boolean;
+		passed: boolean | null;
+	} | null;
+}
+
+export interface SubmissionPage {
+	items: SubmissionItem[];
+	total: number;
+	total_pages: number;
+	/** Every assignment the learner has submitted to, whatever the filters. */
+	assignments: { id: number; title: string }[];
+}
+
+export interface SubmissionSummary {
+	recent: SubmissionItem[];
+	returned_since: number;
+}
+
 export interface ScreenEntry {
 	id: string;
 	label: string;

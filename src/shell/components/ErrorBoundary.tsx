@@ -7,18 +7,12 @@
 
 import { Component, createElement } from '@wordpress/element';
 import type { ReactNode } from 'react';
+import type { ApiError } from '../types';
 import { LoadFailed, ScreenCrashed, ScreenForbidden } from './states';
-
-/** An Error, or the object apiFetch rejects with. */
-interface ScreenError {
-	name?: string;
-	code?: string;
-	data?: { status?: number };
-}
 
 interface BoundaryState {
 	failed: boolean;
-	error: ScreenError | null;
+	error: ApiError | null;
 }
 
 export default class ErrorBoundary extends Component<
@@ -27,7 +21,7 @@ export default class ErrorBoundary extends Component<
 > {
 	state: BoundaryState = { failed: false, error: null };
 
-	static getDerivedStateFromError( error: ScreenError | null ) {
+	static getDerivedStateFromError( error: ApiError | null ) {
 		return { failed: true, error };
 	}
 

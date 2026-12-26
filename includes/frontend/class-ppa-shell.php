@@ -105,6 +105,43 @@ class PressPrimer_Assignment_Shell {
 		add_action( 'template_redirect', [ __CLASS__, 'send_nocache_headers' ] );
 		add_action( 'wp_enqueue_scripts', [ __CLASS__, 'maybe_enqueue_assets' ] );
 		add_action( 'wp_footer', [ __CLASS__, 'print_boot_payload' ], 1 );
+
+		// Early, so that other callbacks can change or remove them.
+		add_filter( 'pressprimer_assignment_shell_screens', [ __CLASS__, 'add_learner_screens' ], 5 );
+	}
+
+	/**
+	 * Add the screens for a learner's own work
+	 *
+	 * They are part of the app's own script.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array $screens Screens.
+	 * @return array Screens.
+	 */
+	public static function add_learner_screens( $screens ) {
+		$screens = is_array( $screens ) ? $screens : [];
+
+		$screens['home'] = [
+			'label'      => __( 'Home', 'pressprimer-assignment' ),
+			'group'      => 'student',
+			'capability' => 'read',
+			'handle'     => self::HANDLE,
+			'order'      => 0,
+			'icon'       => 'home',
+		];
+
+		$screens['my-submissions'] = [
+			'label'      => __( 'My Submissions', 'pressprimer-assignment' ),
+			'group'      => 'student',
+			'capability' => 'read',
+			'handle'     => self::HANDLE,
+			'order'      => 10,
+			'icon'       => 'submissions',
+		];
+
+		return $screens;
 	}
 
 	/**

@@ -17,7 +17,16 @@ interface StateProps {
 	children?: ReactNode;
 }
 
-function State( { message, role = 'status', children }: StateProps ) {
+/**
+ * A message in the middle of a screen, with an optional way on.
+ *
+ * @param props          Props.
+ * @param props.message  Message.
+ * @param props.role     How a screen reader treats it.
+ * @param props.children A button or link.
+ * @return The state.
+ */
+export function State( { message, role = 'status', children }: StateProps ) {
 	return (
 		<div className="ppa-shell-state" role={ role }>
 			<p>{ message }</p>
@@ -153,6 +162,27 @@ export function ScreenCrashed( { onRetry }: { onRetry: () => void } ) {
 			role="alert"
 			message={ __(
 				'Something went wrong in this section.',
+				'pressprimer-assignment'
+			) }
+		>
+			<TryAgain onClick={ onRetry } />
+		</State>
+	);
+}
+
+/**
+ * For data that couldn't be loaded, when asking again may work.
+ *
+ * @param props         Props.
+ * @param props.onRetry Loads it again.
+ * @return The state.
+ */
+export function NotLoaded( { onRetry }: { onRetry: () => void } ) {
+	return (
+		<State
+			role="alert"
+			message={ __(
+				'Your submissions couldn’t load.',
 				'pressprimer-assignment'
 			) }
 		>

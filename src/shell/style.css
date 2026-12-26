@@ -17,6 +17,9 @@
 	--ppa-success: #00a32a;
 	--ppa-error: #d63638;
 	--ppa-warning: #dba617;
+	--ppa-success-light: #d8f4e0;
+	--ppa-warning-light: #fef8e7;
+	--ppa-info-light: #e7f4fd;
 	--ppa-background: #fff;
 	--ppa-background-gray: #f6f7f7;
 	--ppa-background-hover: #f0f0f1;
@@ -33,6 +36,7 @@
 	--ppa-space-2xl: 3rem;
 	--ppa-radius-md: 6px;
 	--ppa-radius-lg: 8px;
+	--ppa-radius-full: 9999px;
 	--ppa-font-sans: -apple-system, "Segoe UI", "Roboto", "Helvetica Neue", sans-serif;
 	--ppa-font-size-xs: 0.75rem;
 	--ppa-font-size-sm: 0.875rem;
@@ -302,6 +306,142 @@
 	display: none;
 }
 
+/* Learner screens -------------------------------------------------------- */
+
+.ppa-shell-app .ppa-shell-greeting {
+	min-height: 1.5em;
+	margin: 0 0 var(--ppa-space-md);
+	font-size: var(--ppa-font-size-lg);
+}
+
+.ppa-shell-app .ppa-shell-notice {
+	margin: 0 0 var(--ppa-space-lg);
+	padding: var(--ppa-space-sm) var(--ppa-space-md);
+	background: var(--ppa-success-light);
+	border-radius: var(--ppa-radius-md);
+}
+
+.ppa-shell-cards {
+	display: grid;
+	gap: var(--ppa-space-md);
+	margin-bottom: var(--ppa-space-lg);
+}
+
+/* Three classes: themes give tables borders, stripes and margins. */
+.ppa-shell .ppa-shell-app .ppa-shell-submissions,
+.ppa-shell .ppa-shell-app .ppa-shell-submissions :is(thead, tbody, tr, th, td) {
+	margin: 0;
+	background: transparent;
+	border: 0;
+	font-size: var(--ppa-font-size-sm);
+	color: inherit;
+	letter-spacing: normal;
+	text-align: start;
+	text-transform: none;
+}
+
+.ppa-shell .ppa-shell-app .ppa-shell-submissions {
+	width: 100%;
+	border-collapse: collapse;
+	table-layout: auto;
+}
+
+.ppa-shell .ppa-shell-app .ppa-shell-submissions :is(th, td) {
+	padding: var(--ppa-space-sm);
+	border-bottom: 1px solid var(--ppa-border-light);
+	vertical-align: top;
+	word-break: normal;
+}
+
+.ppa-shell .ppa-shell-app .ppa-shell-submissions th {
+	font-weight: 600;
+	color: var(--ppa-text-secondary);
+}
+
+.ppa-shell-app .ppa-shell-submissions .ppa-shell-submission-title {
+	overflow-wrap: anywhere;
+}
+
+.ppa-shell-submission-attempt {
+	display: block;
+	font-size: var(--ppa-font-size-xs);
+	color: var(--ppa-text-secondary);
+}
+
+/* As in submission.css, but the text is dark enough to read on every theme. */
+.ppa-shell-app .ppa-status-badge {
+	display: inline-block;
+	padding: 2px var(--ppa-space-sm);
+	background: var(--ppa-info-light);
+	border-radius: var(--ppa-radius-full);
+	font-size: var(--ppa-font-size-xs);
+	font-weight: 600;
+	color: var(--ppa-text);
+	white-space: nowrap;
+}
+
+.ppa-shell-app .ppa-status-grading {
+	background: var(--ppa-warning-light);
+}
+
+.ppa-shell-app .ppa-status-returned {
+	background: var(--ppa-success-light);
+}
+
+.ppa-shell-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ppa-space-md);
+	margin-bottom: var(--ppa-space-md);
+}
+
+.ppa-shell-field {
+	flex: 0 1 220px;
+	min-width: 0;
+}
+
+.ppa-shell-app .ppa-shell-field label {
+	display: block;
+	margin: 0 0 var(--ppa-space-xs);
+	font-size: var(--ppa-font-size-sm);
+	font-weight: 600;
+	color: var(--ppa-text);
+}
+
+.ppa-shell .ppa-shell-app .ppa-shell-field select {
+	width: 100%;
+	height: auto;
+	min-height: 40px;
+	margin: 0;
+	padding-block: var(--ppa-space-xs);
+	padding-inline: var(--ppa-space-sm) var(--ppa-space-lg);
+	background-color: var(--ppa-background);
+	border: 1px solid var(--ppa-border);
+	border-radius: var(--ppa-radius-md);
+	box-shadow: none;
+	font: inherit;
+	font-size: var(--ppa-font-size-sm);
+	color: var(--ppa-text);
+}
+
+.ppa-shell-app .ppa-shell-results:focus {
+	outline: none;
+}
+
+.ppa-shell-results[aria-busy="true"] {
+	opacity: 0.6;
+}
+
+.ppa-shell-pages {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ppa-space-sm);
+	margin-top: var(--ppa-space-md);
+	font-size: var(--ppa-font-size-sm);
+}
+
 /* Buttons ---------------------------------------------------------------- */
 
 /* .ppa-button's shape lives in submission.css, which isn't loaded here. The
@@ -339,6 +479,11 @@
 /* Some themes underline and recolor content links with !important. */
 .ppa-shell-app a:is(.ppa-button, .ppa-shell-nav-item) {
 	text-decoration: none !important;
+}
+
+.ppa-shell-app :is(.ppa-shell-notice, .ppa-shell-section-actions, .ppa-shell-submissions) a:is(:link, :visited, :hover, :focus) {
+	font-weight: 600;
+	color: var(--ppa-primary-hover);
 }
 
 .ppa-shell-app a.ppa-button-primary:is(:hover, :focus, :active, :visited) {
@@ -685,6 +830,61 @@
 	}
 }
 
+/* Cards instead of a table. */
+@container ppa-shell (max-width: 599.98px) {
+
+	.ppa-shell .ppa-shell-app .ppa-shell-submissions,
+	.ppa-shell .ppa-shell-app .ppa-shell-submissions tbody {
+		display: grid;
+		gap: var(--ppa-space-sm);
+	}
+
+	.ppa-shell .ppa-shell-app .ppa-shell-submissions thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.ppa-shell .ppa-shell-app .ppa-shell-submissions tbody tr {
+		display: grid;
+		gap: var(--ppa-space-xs);
+		padding: var(--ppa-space-md);
+		border: 1px solid var(--ppa-border-light);
+		border-radius: var(--ppa-radius-md);
+	}
+
+	.ppa-shell .ppa-shell-app .ppa-shell-submissions td {
+		display: flex;
+		justify-content: space-between;
+		gap: var(--ppa-space-md);
+		padding: 0;
+		border: 0;
+	}
+
+	.ppa-shell .ppa-shell-app .ppa-shell-submissions td[data-label]::before {
+		content: attr(data-label);
+		flex: 0 0 auto;
+		color: var(--ppa-text-secondary);
+	}
+
+	.ppa-shell .ppa-shell-app .ppa-shell-submissions .ppa-shell-submission-title {
+		display: block;
+		margin-bottom: var(--ppa-space-xs);
+		font-size: var(--ppa-font-size-base);
+	}
+
+	.ppa-shell .ppa-shell-app .ppa-shell-submissions .ppa-shell-no-grade {
+		display: none;
+	}
+
+	.ppa-shell-field {
+		flex: 1 1 100%;
+	}
+}
+
 /* The arrow points out of the dashboard, the way people read. */
 .ppa-shell-icon-leave:dir(rtl) {
 	transform: scaleX(-1);
@@ -764,7 +964,7 @@
 		width: 100% !important;
 	}
 
-	.ppa-shell-app :is(.ppa-shell-topbar, .ppa-shell-nav, .ppa-shell-tool, .ppa-shell-section-actions, .ppa-button, .ant-btn) {
+	.ppa-shell-app :is(.ppa-shell-topbar, .ppa-shell-nav, .ppa-shell-tool, .ppa-shell-section-actions, .ppa-shell-filters, .ppa-shell-pages, .ppa-button, .ant-btn) {
 		display: none;
 	}
 
