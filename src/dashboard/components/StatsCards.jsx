@@ -59,9 +59,15 @@ const StatsCards = ( { stats, loading } ) => {
 			key: 'avg_score',
 			label: __( 'Average Score (7 days)', 'pressprimer-assignment' ),
 			value:
-				stats?.recent_avg_score !== undefined
+				typeof stats?.recent_avg_score === 'number'
 					? `${ stats.recent_avg_score }%`
-					: '-',
+					: '–',
+			note:
+				stats?.has_qualitative &&
+				__(
+					'Points-graded assignments only',
+					'pressprimer-assignment'
+				),
 			icon: <PercentageOutlined />,
 		},
 		{
@@ -95,6 +101,11 @@ const StatsCards = ( { stats, loading } ) => {
 						<div className="ppa-stats-card-label">
 							{ card.label }
 						</div>
+						{ card.note && (
+							<div className="ppa-stats-card-note">
+								{ card.note }
+							</div>
+						) }
 					</div>
 				</div>
 			) ) }

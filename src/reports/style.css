@@ -115,6 +115,32 @@
 	margin-top: 4px;
 }
 
+.ppa-overview-card-note {
+	font-size: 12px;
+	color: #646970;
+	margin-top: 2px;
+}
+
+/* How often each result was given. */
+.ppa-report-results {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ppa-report-results > li {
+	margin: 0;
+}
+
+.ppa-report-results .ant-tag {
+	margin: 0;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 /* ==========================================================================
    Activity Chart Card
    ========================================================================== */
@@ -391,7 +417,9 @@
 
 .ppa-reports-search .ant-input-group-addon {
 	display: flex;
+	flex: none;
 	align-items: stretch;
+	width: auto;
 }
 
 .ppa-reports-search .ant-input-search-button,

@@ -189,6 +189,40 @@ class PressPrimer_Assignment_Statistics_Service {
 	}
 
 	/**
+	 * Check whether any assignment a user's statistics cover is graded with results
+	 *
+	 * Average scores leave those out, so the screens say so.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int|null $author_id Teacher's user ID, or null for every assignment.
+	 * @return bool True when there is one.
+	 */
+	private function has_qualitative_assignments( $author_id ) {
+		global $wpdb;
+
+		$table  = $wpdb->prefix . 'ppa_assignments';
+		$filter = '';
+		$params = [ 'qualitative' ];
+
+		if ( $author_id ) {
+			$shared_ids = PressPrimer_Assignment_Access_Service::get_shared_assignment_ids( absint( $author_id ) );
+			$shared_or  = $shared_ids ? ' OR id IN (' . implode( ',', array_fill( 0, count( $shared_ids ), '%d' ) ) . ')' : '';
+			$filter     = " AND (author_id = %d{$shared_or})";
+			$params     = array_merge( $params, [ absint( $author_id ) ], $shared_ids );
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (bool) $wpdb->get_var(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from shared assignment IDs.
+			$wpdb->prepare(
+				"SELECT id FROM {$table} WHERE grading_type = %s{$filter} LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix, filter built with placeholders.
+				$params
+			)
+		);
+	}
+
+	/**
 	 * Get overview statistics for reports page
 	 *
 	 * Returns all-time aggregate metrics for the reports overview cards.
@@ -225,7 +259,7 @@ class PressPrimer_Assignment_Statistics_Service {
 			)
 		);
 
-		// Average score and pass rate (graded/returned submissions only).
+		// Average score (points only) and pass rate (graded/returned submissions only).
 		$score_params = $assignment_params;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -233,24 +267,23 @@ class PressPrimer_Assignment_Statistics_Service {
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from assignment IDs.
 			$wpdb->prepare(
 				"SELECT
-					ROUND(AVG( (s.score / COALESCE(s.max_points_at_grading, a.max_points)) * 100 ), 1) AS avg_score,
-					ROUND( (SUM(CASE WHEN s.passed = 1 THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0)) * 100, 1 ) AS pass_rate
+					ROUND(AVG( (s.score / NULLIF(COALESCE(s.max_points_at_grading, a.max_points), 0)) * 100 ), 1) AS avg_score,
+					ROUND( AVG(s.passed = 1) * 100, 1 ) AS pass_rate
 				FROM {$submissions_table} s
 				INNER JOIN {$assignments_table} a ON s.assignment_id = a.id
 				WHERE s.status IN ('graded', 'returned')
-					AND s.score IS NOT NULL
-					AND COALESCE(s.max_points_at_grading, a.max_points) > 0
 					{$assignment_filter}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix, filter built with placeholders.
 				$score_params
 			)
 		);
 
-		$avg_score = 0;
-		$pass_rate = 0;
+		$has_qualitative = $this->has_qualitative_assignments( $author_id );
+		$avg_score       = isset( $score_row->avg_score ) ? (float) $score_row->avg_score : 0;
+		$pass_rate       = isset( $score_row->pass_rate ) ? (float) $score_row->pass_rate : 0;
 
-		if ( $score_row ) {
-			$avg_score = $score_row->avg_score ? (float) $score_row->avg_score : 0;
-			$pass_rate = $score_row->pass_rate ? (float) $score_row->pass_rate : 0;
+		// Results only: there's no average, rather than one of 0%.
+		if ( $has_qualitative && ! isset( $score_row->avg_score ) ) {
+			$avg_score = null;
 		}
 
 		// Average grading turnaround time (submitted_at to graded_at, in hours).
@@ -278,6 +311,7 @@ class PressPrimer_Assignment_Statistics_Service {
 			'avg_score'              => $avg_score,
 			'pass_rate'              => $pass_rate,
 			'avg_grading_time_hours' => $avg_grading_hours,
+			'has_qualitative'        => $has_qualitative,
 		];
 
 		set_transient( $cache_key, $stats, self::OVERVIEW_CACHE_DURATION );
@@ -313,6 +347,7 @@ class PressPrimer_Assignment_Statistics_Service {
 	 *     @type int   $total       Total matching assignments.
 	 *     @type int   $total_pages Total pages.
 	 *     @type int   $page        Current page.
+	 *     @type bool  $has_qualitative Whether any assignment is graded with results.
 	 * }
 	 */
 	public function get_assignment_performance( $args = [] ) {
@@ -376,10 +411,8 @@ class PressPrimer_Assignment_Statistics_Service {
 			$date_where .= $wpdb->prepare( ' AND s.submitted_at <= %s', sanitize_text_field( $args['date_to'] ) . ' 23:59:59' );
 		}
 
-		// Build graded-only date filter for score/pass calculations.
-		// COALESCE: pre-1.10 graded rows have NULL max_points_at_grading
-		// and fall back to the live a.max_points value.
-		$graded_where = "s.status IN ('graded', 'returned') AND s.score IS NOT NULL AND COALESCE(s.max_points_at_grading, a.max_points) > 0";
+		// Build graded-only date filter for pass and score calculations.
+		$graded_where = "s.status IN ('graded', 'returned')";
 		if ( $args['date_from'] ) {
 			$graded_where .= $wpdb->prepare( ' AND s.submitted_at >= %s', sanitize_text_field( $args['date_from'] ) );
 		}
@@ -406,6 +439,8 @@ class PressPrimer_Assignment_Statistics_Service {
 
 		$offset = ( $args['page'] - 1 ) * $args['per_page'];
 
+		// COALESCE: pre-1.10 graded rows have NULL max_points_at_grading
+		// and fall back to the live a.max_points value.
 		// Main query: LEFT JOIN to include assignments with zero submissions.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dynamic report queries with pagination not suitable for caching.
 		$results = $wpdb->get_results(
@@ -413,11 +448,13 @@ class PressPrimer_Assignment_Statistics_Service {
 				"SELECT
 					a.id,
 					a.title,
+					a.grading_type,
+					a.grading_scale_json,
 					COUNT(CASE WHEN {$date_where} THEN s.id END) AS submissions,
-					ROUND(AVG(CASE WHEN {$graded_where} THEN (s.score / COALESCE(s.max_points_at_grading, a.max_points)) * 100 END), 1) AS avg_score,
+					ROUND(AVG(CASE WHEN {$graded_where} THEN (s.score / NULLIF(COALESCE(s.max_points_at_grading, a.max_points), 0)) * 100 END), 1) AS avg_score,
 					ROUND(
 						(SUM(CASE WHEN {$graded_where} AND s.passed = 1 THEN 1 ELSE 0 END) /
-						NULLIF(COUNT(CASE WHEN {$graded_where} THEN s.id END), 0)) * 100,
+						NULLIF(COUNT(CASE WHEN {$graded_where} THEN s.passed END), 0)) * 100,
 					1) AS pass_rate,
 					COUNT(CASE WHEN s.status IN ('submitted', 'grading') THEN s.id END) AS awaiting_grading,
 					ROUND(AVG(
@@ -445,28 +482,109 @@ class PressPrimer_Assignment_Statistics_Service {
 			"SELECT COUNT(*) FROM {$assignments_table} a WHERE {$where_sql}" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name and validated where clause.
 		);
 
+		$distributions = $this->get_verdict_distributions( $results ? $results : [], $graded_where, $scope );
+
 		// Format results.
 		$items = [];
 		if ( $results ) {
 			foreach ( $results as $row ) {
 				$items[] = [
-					'id'               => (int) $row->id,
-					'title'            => $row->title,
-					'submissions'      => (int) $row->submissions,
-					'avg_score'        => null !== $row->avg_score ? (float) $row->avg_score : null,
-					'pass_rate'        => null !== $row->pass_rate ? (float) $row->pass_rate : null,
-					'awaiting_grading' => (int) $row->awaiting_grading,
-					'avg_grading_time' => null !== $row->avg_grading_time ? (int) $row->avg_grading_time : null,
+					'id'                   => (int) $row->id,
+					'title'                => $row->title,
+					'submissions'          => (int) $row->submissions,
+					'avg_score'            => null !== $row->avg_score ? (float) $row->avg_score : null,
+					'pass_rate'            => null !== $row->pass_rate ? (float) $row->pass_rate : null,
+					'awaiting_grading'     => (int) $row->awaiting_grading,
+					'avg_grading_time'     => null !== $row->avg_grading_time ? (int) $row->avg_grading_time : null,
+					'grading_type'         => $row->grading_type,
+					'verdict_distribution' => $distributions[ (int) $row->id ] ?? null,
 				];
 			}
 		}
 
 		return [
-			'items'       => $items,
-			'total'       => $total,
-			'total_pages' => (int) ceil( $total / $args['per_page'] ),
-			'page'        => $args['page'],
+			'items'           => $items,
+			'total'           => $total,
+			'total_pages'     => (int) ceil( $total / $args['per_page'] ),
+			'page'            => $args['page'],
+			'has_qualitative' => $this->has_qualitative_assignments( $args['author_id'] ),
 		];
+	}
+
+	/**
+	 * Count how often each result was given
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param object[] $assignments  Rows with id, grading_type and grading_scale_json.
+	 * @param string   $graded_where Prepared condition for the submissions to count, on the `s` alias.
+	 * @param array    $scope        Submission scope (sql, args) on the `s` and `a` aliases.
+	 * @return array[] For each qualitative assignment, by ID: its results in the scale's order, then ones
+	 *                 no longer in it, each with key, label, passing and count.
+	 */
+	private function get_verdict_distributions( $assignments, $graded_where, $scope ) {
+		global $wpdb;
+
+		$distributions = [];
+
+		foreach ( $assignments as $row ) {
+			if ( 'qualitative' !== $row->grading_type ) {
+				continue;
+			}
+
+			$scale = json_decode( (string) $row->grading_scale_json, true );
+
+			$distributions[ (int) $row->id ] = [];
+			foreach ( is_array( $scale ) ? $scale : [] as $entry ) {
+				$distributions[ (int) $row->id ][ $entry['key'] ] = [
+					'key'     => $entry['key'],
+					'label'   => $entry['label'],
+					'passing' => (bool) $entry['passing'],
+					'count'   => 0,
+				];
+			}
+		}
+
+		if ( ! $distributions ) {
+			return [];
+		}
+
+		$ids          = array_keys( $distributions );
+		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$counts = $wpdb->get_results(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from assignment IDs.
+			$wpdb->prepare(
+				"SELECT s.assignment_id, s.verdict_key, MAX(s.verdict_label) AS label, MAX(s.passed) AS passed, COUNT(*) AS total
+				FROM {$wpdb->prefix}ppa_submissions s
+				INNER JOIN {$wpdb->prefix}ppa_assignments a ON s.assignment_id = a.id
+				WHERE {$graded_where}
+					AND s.verdict_key IS NOT NULL
+					AND s.assignment_id IN ({$placeholders})
+					AND ({$scope['sql']})
+				GROUP BY s.assignment_id, s.verdict_key
+				ORDER BY s.verdict_key ASC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Tables from $wpdb->prefix, conditions built with placeholders.
+				array_merge( $ids, $scope['args'] )
+			)
+		);
+
+		foreach ( $counts ? $counts : [] as $count ) {
+			$id  = (int) $count->assignment_id;
+			$key = $count->verdict_key;
+
+			if ( ! isset( $distributions[ $id ][ $key ] ) ) {
+				$distributions[ $id ][ $key ] = [
+					'key'     => $key,
+					'label'   => $count->label ? $count->label : $key,
+					'passing' => (bool) $count->passed,
+				];
+			}
+
+			$distributions[ $id ][ $key ]['count'] = (int) $count->total;
+		}
+
+		return array_map( 'array_values', $distributions );
 	}
 
 	/**
@@ -567,7 +685,7 @@ class PressPrimer_Assignment_Statistics_Service {
 			)
 		);
 
-		// --- Average score (7 days) ---
+		// --- Average score (points only) and return rate (7 days) ---
 		$avg_params   = [];
 		$avg_params[] = $seven_days_ago;
 		$avg_params   = array_merge( $avg_params, $assignment_params );
@@ -576,48 +694,28 @@ class PressPrimer_Assignment_Statistics_Service {
 		$avg_row = $wpdb->get_row(
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from assignment IDs.
 			$wpdb->prepare(
-				"SELECT AVG(s.score) AS avg_score,
-					COUNT(*) AS total_graded,
-					SUM(CASE WHEN s.status = 'returned' THEN 1 ELSE 0 END) AS total_returned
+				"SELECT ROUND(AVG( (s.score / NULLIF(COALESCE(s.max_points_at_grading, a.max_points), 0)) * 100 ), 1) AS avg_score,
+					COUNT(s.passed) AS total_graded,
+					COUNT(CASE WHEN s.status = 'returned' THEN s.passed END) AS total_returned
 				FROM {$submissions_table} s
 				INNER JOIN {$assignments_table} a ON s.assignment_id = a.id
 				WHERE s.status IN ('graded', 'returned')
 					AND s.graded_at >= %s
-					AND s.score IS NOT NULL
-					AND COALESCE(s.max_points_at_grading, a.max_points) > 0
 					{$assignment_filter}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix, filter built with placeholders.
 				$avg_params
 			)
 		);
 
-		$recent_avg_score   = 0;
+		$has_qualitative    = $this->has_qualitative_assignments( $author_id );
+		$recent_avg_score   = isset( $avg_row->avg_score ) ? (float) $avg_row->avg_score : 0;
 		$recent_return_rate = 0;
 
+		// Results only: there's no average, rather than one of 0%.
+		if ( $has_qualitative && ! isset( $avg_row->avg_score ) ) {
+			$recent_avg_score = null;
+		}
+
 		if ( $avg_row && $avg_row->total_graded > 0 ) {
-			// Calculate average as percentage of max_points.
-			// We need per-submission percentage, so use a different query.
-			$pct_params   = [];
-			$pct_params[] = $seven_days_ago;
-			$pct_params   = array_merge( $pct_params, $assignment_params );
-
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$avg_pct = $wpdb->get_var(
-				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from assignment IDs.
-				$wpdb->prepare(
-					"SELECT ROUND(AVG( (s.score / COALESCE(s.max_points_at_grading, a.max_points)) * 100 ), 1)
-					FROM {$submissions_table} s
-					INNER JOIN {$assignments_table} a ON s.assignment_id = a.id
-					WHERE s.status IN ('graded', 'returned')
-						AND s.graded_at >= %s
-						AND s.score IS NOT NULL
-						AND COALESCE(s.max_points_at_grading, a.max_points) > 0
-						{$assignment_filter}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix, filter built with placeholders.
-					$pct_params
-				)
-			);
-
-			$recent_avg_score = $avg_pct ? (float) $avg_pct : 0;
-
 			$recent_return_rate = round(
 				( (int) $avg_row->total_returned / (int) $avg_row->total_graded ) * 100,
 				1
@@ -665,6 +763,7 @@ class PressPrimer_Assignment_Statistics_Service {
 			'recent_graded'       => $recent_graded,
 			'recent_avg_score'    => $recent_avg_score,
 			'recent_return_rate'  => $recent_return_rate,
+			'has_qualitative'     => $has_qualitative,
 			'popular_assignments' => $popular,
 		];
 
@@ -760,10 +859,11 @@ class PressPrimer_Assignment_Statistics_Service {
 		$data = $this->fill_date_range( $start_date, $end_date, $data_by_date );
 
 		$result = [
-			'data'       => $data,
-			'start_date' => $start_date,
-			'end_date'   => $end_date,
-			'days'       => $days,
+			'data'            => $data,
+			'start_date'      => $start_date,
+			'end_date'        => $end_date,
+			'days'            => $days,
+			'has_qualitative' => $this->has_qualitative_assignments( $author_id ),
 		];
 		set_transient( $cache_key, $result, self::CHART_CACHE_DURATION );
 

@@ -84,6 +84,7 @@ const ActivityChart = ( { loading: parentLoading } ) => {
 	const [ data, setData ] = useState( [] );
 	const [ loading, setLoading ] = useState( true );
 	const [ days, setDays ] = useState( 90 );
+	const [ hasQualitative, setHasQualitative ] = useState( false );
 
 	// Fetch chart data.
 	const fetchData = useCallback( async () => {
@@ -95,6 +96,7 @@ const ActivityChart = ( { loading: parentLoading } ) => {
 
 			if ( response.success && response.data?.data ) {
 				setData( response.data.data );
+				setHasQualitative( !! response.data.has_qualitative );
 			}
 		} catch {
 			// Failed to fetch - chart will show empty state.
@@ -126,6 +128,11 @@ const ActivityChart = ( { loading: parentLoading } ) => {
 
 	// Check if there's any actual data.
 	const hasData = data.some( ( d ) => d.submissions > 0 );
+
+	// Results such as "Competent" have no score.
+	const avgScoreName = hasQualitative
+		? __( 'Avg Score (points-graded only)', 'pressprimer-assignment' )
+		: __( 'Avg Score', 'pressprimer-assignment' );
 
 	// Range options.
 	const rangeOptions = [
@@ -240,10 +247,7 @@ const ActivityChart = ( { loading: parentLoading } ) => {
 									yAxisId="right"
 									type="monotone"
 									dataKey="avg_score"
-									name={ __(
-										'Avg Score',
-										'pressprimer-assignment'
-									) }
+									name={ avgScoreName }
 									stroke="#52c41a"
 									strokeWidth={ 2 }
 									dot={ false }

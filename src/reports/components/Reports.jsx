@@ -205,6 +205,11 @@ const Reports = () => {
 
 	const hasChartData = chartData.some( ( d ) => d.submissions > 0 );
 
+	// Results such as "Competent" have no score.
+	const avgScoreName = overviewStats?.has_qualitative
+		? __( 'Avg Score (points-graded only)', 'pressprimer-assignment' )
+		: __( 'Avg Score', 'pressprimer-assignment' );
+
 	// Chart range options.
 	const rangeOptions = [
 		{
@@ -441,10 +446,7 @@ const Reports = () => {
 												yAxisId="right"
 												type="monotone"
 												dataKey="avg_score"
-												name={ __(
-													'Avg Score',
-													'pressprimer-assignment'
-												) }
+												name={ avgScoreName }
 												stroke="#52c41a"
 												strokeWidth={ 2 }
 												dot={ false }

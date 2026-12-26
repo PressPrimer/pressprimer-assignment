@@ -10,15 +10,29 @@
  */
 
 import { useState, useEffect, useCallback } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
-import { Table, Input, Card, Button, Spin, Alert } from 'antd';
-import { TrophyOutlined, ArrowLeftOutlined } from '@ant-design/icons';
+import { Table, Input, Card, Button, Spin, Alert, Tag, Typography } from 'antd';
+import {
+	TrophyOutlined,
+	ArrowLeftOutlined,
+	CheckCircleOutlined,
+	ClockCircleOutlined,
+} from '@ant-design/icons';
 
 import DateRangePicker from './DateRangePicker';
 import { getDateRange, formatGradingTime } from '../utils/dateUtils';
 
 const { Search } = Input;
+const { Text } = Typography;
+
+const resultColor = ( { passing, count } ) => {
+	if ( ! count ) {
+		return 'default';
+	}
+
+	return passing ? 'success' : 'warning';
+};
 
 /**
  * Assignment Performance Report Component
@@ -32,6 +46,7 @@ const AssignmentPerformanceReport = () => {
 		to: null,
 	} );
 	const [ data, setData ] = useState( [] );
+	const [ hasQualitative, setHasQualitative ] = useState( false );
 	const [ loading, setLoading ] = useState( true );
 	const [ error, setError ] = useState( null );
 	const [ pagination, setPagination ] = useState( {
@@ -80,6 +95,7 @@ const AssignmentPerformanceReport = () => {
 
 			if ( response.success ) {
 				setData( response.data.items || [] );
+				setHasQualitative( !! response.data.has_qualitative );
 				setPagination( ( prev ) => ( {
 					...prev,
 					total: response.data.total || 0,
@@ -175,7 +191,7 @@ const AssignmentPerformanceReport = () => {
 			width: 120,
 			align: 'center',
 			render: ( score ) =>
-				score !== null ? `${ Math.round( score ) }%` : '-',
+				score !== null ? `${ Math.round( score ) }%` : '–',
 		},
 		{
 			title: __( 'Pass Rate', 'pressprimer-assignment' ),
@@ -188,6 +204,47 @@ const AssignmentPerformanceReport = () => {
 			render: ( rate ) =>
 				rate !== null ? `${ Math.round( rate ) }%` : '-',
 		},
+		...( hasQualitative
+			? [
+					{
+						title: __( 'Results', 'pressprimer-assignment' ),
+						dataIndex: 'verdict_distribution',
+						key: 'verdict_distribution',
+						width: 240,
+						render: ( results ) =>
+							results ? (
+								<ul className="ppa-report-results">
+									{ results.map( ( result ) => (
+										<li key={ result.key }>
+											<Tag
+												color={ resultColor( result ) }
+												icon={
+													result.passing ? (
+														<CheckCircleOutlined />
+													) : (
+														<ClockCircleOutlined />
+													)
+												}
+											>
+												{ sprintf(
+													/* translators: 1: result, such as Competent, 2: how many submissions got it */
+													__(
+														'%1$s: %2$d',
+														'pressprimer-assignment'
+													),
+													result.label,
+													result.count
+												) }
+											</Tag>
+										</li>
+									) ) }
+								</ul>
+							) : (
+								'–'
+							),
+					},
+			  ]
+			: [] ),
 		{
 			title: __( 'Awaiting', 'pressprimer-assignment' ),
 			dataIndex: 'awaiting_grading',
@@ -285,6 +342,14 @@ const AssignmentPerformanceReport = () => {
 						onSearch={ handleSearch }
 						className="ppa-reports-search"
 					/>
+					{ hasQualitative && (
+						<Text type="secondary">
+							{ __(
+								'Average scores: points-graded assignments only.',
+								'pressprimer-assignment'
+							) }
+						</Text>
+					) }
 				</div>
 				<Spin spinning={ loading }>
 					<Table

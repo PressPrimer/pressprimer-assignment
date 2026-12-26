@@ -69,7 +69,15 @@ const OverviewCards = ( { stats, loading } ) => {
 			key: 'avg_score',
 			label: __( 'Average Score', 'pressprimer-assignment' ),
 			value:
-				stats?.avg_score !== undefined ? `${ stats.avg_score }%` : '-',
+				typeof stats?.avg_score === 'number'
+					? `${ stats.avg_score }%`
+					: '–',
+			note:
+				stats?.has_qualitative &&
+				__(
+					'Points-graded assignments only',
+					'pressprimer-assignment'
+				),
 			icon: <PercentageOutlined />,
 		},
 		{
@@ -107,6 +115,11 @@ const OverviewCards = ( { stats, loading } ) => {
 						<div className="ppa-overview-card-label">
 							{ card.label }
 						</div>
+						{ card.note && (
+							<div className="ppa-overview-card-note">
+								{ card.note }
+							</div>
+						) }
 					</div>
 				</div>
 			) ) }

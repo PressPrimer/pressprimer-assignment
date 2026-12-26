@@ -17,6 +17,8 @@ import {
 	FileTextOutlined,
 } from '@ant-design/icons';
 
+import { formatGrade } from '../../shared/utils/grade';
+
 /**
  * Format date relative to now.
  *
@@ -65,6 +67,21 @@ const formatDate = ( dateStr ) => {
 	}
 
 	return date.toLocaleDateString();
+};
+
+/**
+ * Get a submission's grade: the result, or a percentage.
+ *
+ * @param {number|null} score      Percentage.
+ * @param {Object}      submission Submission.
+ * @return {string} Grade.
+ */
+const getGradeText = ( score, submission ) => {
+	if ( submission.verdict_key ) {
+		return formatGrade( submission );
+	}
+
+	return score !== null ? `${ Math.round( score ) }%` : '-';
 };
 
 /**
@@ -129,13 +146,13 @@ const RecentActivity = ( { submissions = [], loading } ) => {
 			),
 		},
 		{
-			title: __( 'Score', 'pressprimer-assignment' ),
+			title: __( 'Grade', 'pressprimer-assignment' ),
 			dataIndex: 'score_percent',
 			key: 'score',
-			width: 100,
-			render: ( score ) => (
+			width: 130,
+			render: ( score, record ) => (
 				<span className="ppa-activity-score">
-					{ score !== null ? `${ Math.round( score ) }%` : '-' }
+					{ getGradeText( score, record ) }
 				</span>
 			),
 		},

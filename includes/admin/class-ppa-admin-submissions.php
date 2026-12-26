@@ -483,7 +483,7 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 			'assignment'   => __( 'Assignment', 'pressprimer-assignment' ),
 			'status'       => __( 'Status', 'pressprimer-assignment' ),
 			'files'        => __( 'Files', 'pressprimer-assignment' ),
-			'score'        => __( 'Score', 'pressprimer-assignment' ),
+			'score'        => __( 'Grade', 'pressprimer-assignment' ),
 			'submitted_at' => __( 'Submitted', 'pressprimer-assignment' ),
 		];
 	}
@@ -594,6 +594,17 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 			$where_clauses[] = 's.score IS NOT NULL';
 		}
 
+		// Result filter: passed, not passed, or one of the selected assignment's results.
+		$result = $this->get_result_filter();
+		if ( 'passed' === $result ) {
+			$where_clauses[] = 's.passed = 1';
+		} elseif ( 'not_passed' === $result ) {
+			$where_clauses[] = 's.passed = 0';
+		} elseif ( '' !== $result ) {
+			$where_clauses[] = 's.verdict_key = %s';
+			$where_values[]  = substr( $result, strlen( 'result:' ) );
+		}
+
 		// 2.1: Has-feedback filter. TRIM handles whitespace-only content;
 		// HTML wrappers like "<p></p>" are not stripped (rare in practice
 		// and stripping HTML in the query would prevent index use).
@@ -660,7 +671,7 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 
 		// Get items with joins for user and assignment data.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names and validated clauses safely constructed.
-		$items_query  = "SELECT s.*, a.title AS assignment_title, u.display_name AS student_name, u.user_email AS student_email FROM {$sub_table} s LEFT JOIN {$asg_table} a ON s.assignment_id = a.id LEFT JOIN {$wpdb->users} u ON s.user_id = u.ID {$where_sql} {$order_sql} LIMIT %d OFFSET %d";
+		$items_query  = "SELECT s.*, a.title AS assignment_title, a.max_points, u.display_name AS student_name, u.user_email AS student_email FROM {$sub_table} s LEFT JOIN {$asg_table} a ON s.assignment_id = a.id LEFT JOIN {$wpdb->users} u ON s.user_id = u.ID {$where_sql} {$order_sql} LIMIT %d OFFSET %d";
 		$query_values = array_merge( $where_values, [ $per_page, $offset ] );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -848,7 +859,7 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 	}
 
 	/**
-	 * Render score column
+	 * Render grade column
 	 *
 	 * @since 1.0.0
 	 *
@@ -856,11 +867,9 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 	 * @return string Column content.
 	 */
 	public function column_score( $item ) {
-		if ( null === $item->score ) {
-			return '&#8212;';
-		}
+		$grade = PressPrimer_Assignment_Content_Utils::format_grade( $item, $item );
 
-		return esc_html( $item->score );
+		return '' === $grade ? '&#8212;' : esc_html( $grade );
 	}
 
 	/**
@@ -908,6 +917,7 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 			<?php
 			$this->render_status_filter();
 			$this->render_assignment_filter();
+			$this->render_result_filter();
 			$this->render_score_filter();
 			$this->render_has_feedback_filter();
 			$this->render_date_filter();
@@ -1002,6 +1012,77 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 	}
 
 	/**
+	 * Get the results of the assignment the list is filtered by
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return array[] Results, or an empty array unless it's a qualitative assignment the user may see.
+	 */
+	private function get_filtered_scale() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter state.
+		$assignment_id = isset( $_GET['assignment'] ) ? absint( wp_unslash( $_GET['assignment'] ) ) : 0;
+		$assignment    = $assignment_id ? PressPrimer_Assignment_Assignment::get( $assignment_id ) : null;
+
+		return $assignment && PressPrimer_Assignment_Access_Service::can_view_assignment( $assignment, get_current_user_id() )
+			? $assignment->get_grading_scale()
+			: [];
+	}
+
+	/**
+	 * Get the active result filter
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string 'passed', 'not_passed', 'result:{key}' for a result of the selected assignment, or ''.
+	 */
+	private function get_result_filter() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter state.
+		$result  = isset( $_GET['result'] ) ? sanitize_text_field( wp_unslash( $_GET['result'] ) ) : '';
+		$allowed = [ 'passed', 'not_passed' ];
+
+		foreach ( $this->get_filtered_scale() as $entry ) {
+			$allowed[] = 'result:' . $entry['key'];
+		}
+
+		return in_array( $result, $allowed, true ) ? $result : '';
+	}
+
+	/**
+	 * Render result filter dropdown
+	 *
+	 * @since 3.0.0
+	 */
+	private function render_result_filter() {
+		$current = $this->get_result_filter();
+		$scale   = $this->get_filtered_scale();
+		$options = [
+			''           => __( 'Any result', 'pressprimer-assignment' ),
+			'passed'     => __( 'Passed', 'pressprimer-assignment' ),
+			'not_passed' => __( 'Not passed', 'pressprimer-assignment' ),
+		];
+
+		?>
+		<label class="screen-reader-text" for="filter-by-result"><?php esc_html_e( 'Filter by result', 'pressprimer-assignment' ); ?></label>
+		<select name="result" id="filter-by-result">
+			<?php foreach ( $options as $value => $label ) : ?>
+				<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $current, $value ); ?>>
+					<?php echo esc_html( $label ); ?>
+				</option>
+			<?php endforeach; ?>
+			<?php if ( $scale ) : ?>
+				<optgroup label="<?php esc_attr_e( 'Results of this assignment', 'pressprimer-assignment' ); ?>">
+					<?php foreach ( $scale as $entry ) : ?>
+						<option value="<?php echo esc_attr( 'result:' . $entry['key'] ); ?>" <?php selected( $current, 'result:' . $entry['key'] ); ?>>
+							<?php echo esc_html( $entry['label'] ); ?>
+						</option>
+					<?php endforeach; ?>
+				</optgroup>
+			<?php endif; ?>
+		</select>
+		<?php
+	}
+
+	/**
 	 * Render score range filter (min/max number inputs)
 	 *
 	 * @since 2.1.0
@@ -1082,7 +1163,7 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 	 * @since 2.1.0
 	 */
 	private function render_reset_link() {
-		$filter_keys = [ 'status', 'assignment', 'score_min', 'score_max', 'has_feedback', 'submitted_from', 'submitted_to', 's' ];
+		$filter_keys = [ 'status', 'assignment', 'result', 'score_min', 'score_max', 'has_feedback', 'submitted_from', 'submitted_to', 's' ];
 		$has_filter  = false;
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only filter state for display.
 		foreach ( $filter_keys as $key ) {
