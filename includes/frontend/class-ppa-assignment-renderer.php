@@ -592,10 +592,12 @@ class PressPrimer_Assignment_Assignment_Renderer {
 		}
 
 		$formatted_graded_date = '';
-		if ( ! empty( $submission->graded_at ) ) {
+		// A changed grade has its own date.
+		$graded_at = $submission->get_meta( 'regraded_at', $submission->graded_at );
+		if ( ! empty( $graded_at ) ) {
 			$formatted_graded_date = wp_date(
 				get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
-				strtotime( $submission->graded_at . ' UTC' )
+				strtotime( $graded_at . ' UTC' )
 			);
 		}
 

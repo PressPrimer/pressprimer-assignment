@@ -38,6 +38,7 @@ export const findResult = ( scale, key ) =>
  * @param {Object[]|null} args.scale      Results.
  * @param {string|null}   args.verdict    Key of the chosen result.
  * @param {boolean}       args.hasChanges Whether there are unsaved changes.
+ * @param {boolean}       args.isReadOnly Whether the form can't be changed.
  * @param {Object}        args.submission Submission.
  * @return {Object|null} { label, passed }.
  */
@@ -45,12 +46,10 @@ export const getResultPreview = ( {
 	scale,
 	verdict,
 	hasChanges,
+	isReadOnly,
 	submission,
 } ) => {
-	if (
-		submission.verdict_key &&
-		( submission.status === 'returned' || ! hasChanges )
-	) {
+	if ( submission.verdict_key && ( isReadOnly || ! hasChanges ) ) {
 		return {
 			label: formatGrade( submission ),
 			passed: !! submission.passed,

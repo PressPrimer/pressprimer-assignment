@@ -51,6 +51,7 @@ const getDeduction = ( score, lateStatus, maxPoints ) => {
  * @param {Object}      args            Arguments.
  * @param {number|null} args.score      Score in the field.
  * @param {boolean}     args.hasChanges Whether there are unsaved changes.
+ * @param {boolean}     args.isReadOnly Whether the form can't be changed.
  * @param {Object}      args.submission Submission.
  * @param {Object}      args.assignment Assignment.
  * @param {Object|null} args.lateStatus The penalty that applies on saving, if any.
@@ -59,13 +60,14 @@ const getDeduction = ( score, lateStatus, maxPoints ) => {
 export const getGradePreview = ( {
 	score,
 	hasChanges,
+	isReadOnly,
 	submission,
 	assignment,
 	lateStatus,
 } ) => {
 	const saved = submission.late_penalty;
 	const showsSaved =
-		submission.status === 'returned' ||
+		isReadOnly ||
 		( ! hasChanges &&
 			submission.score !== null &&
 			// The penalty was turned on after grading: show what it will do.

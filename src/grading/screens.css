@@ -330,6 +330,14 @@
 	padding: 8px 0;
 }
 
+:where(.ppa-grading-screen) .ppa-returned-notice .ant-btn {
+	margin-top: 12px;
+}
+
+:where(.ppa-grading-screen) .ppa-change-grade-notice {
+	margin-bottom: 16px;
+}
+
 :where(.ppa-grading-screen) .ppa-returned-notice .ant-tag {
 	max-width: 100%;
 	white-space: normal;

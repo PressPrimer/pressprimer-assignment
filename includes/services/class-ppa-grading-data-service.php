@@ -235,6 +235,9 @@ class PressPrimer_Assignment_Grading_Data_Service {
 
 		// For Prev and Next. The queue service works for the current user.
 		if ( 'grade' === $view ) {
+			// Whether "Change grade" emails the student.
+			$data['regradeEmails'] = PressPrimer_Assignment_Email_Service::is_regrade_notified( (int) $submission->id );
+
 			$data['queue'] = get_current_user_id() === $user_id
 				? PressPrimer_Assignment_Grading_Queue_Service::get_adjacent( $submission, $queue_args )
 				: null;
@@ -396,6 +399,7 @@ class PressPrimer_Assignment_Grading_Data_Service {
 				'submitted_at'                            => $submission->submitted_at,
 				'graded_at'                               => $submission->graded_at,
 				'returned_at'                             => $submission->returned_at,
+				'regraded_at'                             => $submission->get_meta( 'regraded_at' ),
 				'formatted_date'                          => $submission->submitted_at
 					? wp_date( $date_format, strtotime( $submission->submitted_at . ' UTC' ) )
 					: '',
@@ -404,6 +408,9 @@ class PressPrimer_Assignment_Grading_Data_Service {
 					: '',
 				'formatted_returned_at'                   => $submission->returned_at
 					? wp_date( $date_format, strtotime( $submission->returned_at . ' UTC' ) )
+					: '',
+				'formatted_regraded_at'                   => $submission->get_meta( 'regraded_at' )
+					? wp_date( $date_format, strtotime( $submission->get_meta( 'regraded_at' ) . ' UTC' ) )
 					: '',
 				'submission_number'                       => (int) $submission->submission_number,
 				'score'                                   => null !== $submission->score ? (float) $submission->score : null,

@@ -37,6 +37,7 @@ import {
 	LeftOutlined,
 	RightOutlined,
 	SaveOutlined,
+	EditOutlined,
 	CheckCircleOutlined,
 	CloseCircleOutlined,
 	SendOutlined,
@@ -128,6 +129,7 @@ const formatLateness = ( totalMinutes ) => {
  * @param {Object}   props                 Component props.
  * @param {number}   props.submissionId    Submission ID.
  * @param {Object}   props.data            The screen's data.
+ * @param {Function} props.onReload        Loads the screen again, as it was saved.
  * @param {Object}   [props.queueContext]  The queue's filters, for going back and to the next submission.
  * @param {Function} [props.onSaved]       Called with { submissionId, status, response } after a save.
  * @param {Function} [props.onDirtyChange] Called with true or false when unsaved changes appear or go.
@@ -136,6 +138,7 @@ const formatLateness = ( totalMinutes ) => {
 const GradingForm = ( {
 	submissionId,
 	data,
+	onReload,
 	queueContext,
 	onSaved,
 	onDirtyChange,
@@ -204,6 +207,7 @@ const GradingForm = ( {
 	// Results that add-ons suggest, by source.
 	const [ suggestions, setSuggestions, getSuggestions ] = useRefState( {} );
 	const resultPickerRef = useRef( null );
+	const scoreRef = useRef( null );
 	const [ feedback, setFeedback, getFeedback ] = useRefState(
 		data.submission.feedback || ''
 	);
@@ -216,7 +220,12 @@ const GradingForm = ( {
 	// Key counter to force RubricPanel remount when AI scores are applied.
 	const [ rubricKey, setRubricKey ] = useState( 0 );
 
-	const isReadOnly = submission.status === 'returned';
+	// A returned grade is read-only until the grader chooses to change it.
+	const [ isChanging, setIsChanging, getIsChanging ] = useRefState( false );
+	const isReturned = submission.status === 'returned';
+	const isReadOnly = isReturned && ! isChanging;
+	const changeButtonRef = useRef( null );
+	const wasChangingRef = useRef( false );
 
 	const dirty = useDirtyTracker( ( isDirty ) => {
 		setHasChanges( isDirty );
@@ -300,6 +309,8 @@ const GradingForm = ( {
 				getFeedback,
 				changeFeedback,
 				getSubmission,
+				isLocked: () =>
+					getSubmission().status === 'returned' && ! getIsChanging(),
 				insertHtml: ( html, at ) =>
 					feedbackEditorRef.current.insertAtCursor( html, at ),
 			} ),
@@ -313,6 +324,7 @@ const GradingForm = ( {
 			getFeedback,
 			changeFeedback,
 			getSubmission,
+			getIsChanging,
 		]
 	);
 	const slotHost = useSlotHost( grade, markChanged );
@@ -405,9 +417,13 @@ const GradingForm = ( {
 				return false;
 			}
 
+			// The student already has this grade.
+			const regrade = getSubmission().status === 'returned';
+			const needsGrade = isReturning || regrade;
+
 			// Without a score or a result, only the feedback is saved.
 			const getStatus = () => {
-				if ( isReturning ) {
+				if ( needsGrade ) {
 					return 'returned';
 				}
 				return ( scale ? getVerdict() : getScore() ) !== null
@@ -420,7 +436,7 @@ const GradingForm = ( {
 				score: getScore(),
 				verdict: getVerdict(),
 				feedback: getFeedback(),
-				regrade: false,
+				regrade,
 			} );
 			let changedSlots = null;
 
@@ -439,23 +455,33 @@ const GradingForm = ( {
 					feedback: newFeedback,
 				} = context;
 
-				if ( scale && isReturning && newVerdict === null ) {
+				if ( scale && needsGrade && newVerdict === null ) {
 					message.warning(
-						__(
-							'Choose a result before returning.',
-							'pressprimer-assignment'
-						)
+						regrade
+							? __(
+									'Choose a result before saving.',
+									'pressprimer-assignment'
+							  )
+							: __(
+									'Choose a result before returning.',
+									'pressprimer-assignment'
+							  )
 					);
 					resultPickerRef.current.focus();
 					return false;
 				}
 
-				if ( ! scale && isReturning && newScore === null ) {
+				if ( ! scale && needsGrade && newScore === null ) {
 					message.warning(
-						__(
-							'Please assign a score before returning.',
-							'pressprimer-assignment'
-						)
+						regrade
+							? __(
+									'Please assign a score before saving.',
+									'pressprimer-assignment'
+							  )
+							: __(
+									'Please assign a score before returning.',
+									'pressprimer-assignment'
+							  )
 					);
 					return false;
 				}
@@ -500,6 +526,7 @@ const GradingForm = ( {
 							: { score: newScore } ),
 						feedback: newFeedback,
 						status,
+						regrade: regrade || undefined,
 						grading_time_seconds:
 							getAndResetGradingTime() || undefined,
 						extras,
@@ -538,7 +565,7 @@ const GradingForm = ( {
 						submissionId,
 						status: getSubmission().status,
 						response,
-						regrade: false,
+						regrade,
 					},
 					changedSlots
 				);
@@ -565,12 +592,14 @@ const GradingForm = ( {
 					( ! failures.length && savedRevision === getRevision() )
 				) {
 					dirty.markClean();
+					setIsChanging( false );
 				}
 
 				emitGradeSaved( {
 					submissionId,
 					status: getSubmission().status,
 					surface,
+					regrade,
 				} );
 				onSaved?.( {
 					submissionId,
@@ -618,6 +647,7 @@ const GradingForm = ( {
 			getScore,
 			getSubmission,
 			getVerdict,
+			setIsChanging,
 			setSubmission,
 		]
 	);
@@ -630,14 +660,25 @@ const GradingForm = ( {
 	 */
 	const saveGrade = useCallback(
 		async ( showMessage = true ) => {
+			const isRegrade = getSubmission().status === 'returned';
+
+			// Nothing to tell the student.
+			if ( isRegrade && ! dirty.isDirty() ) {
+				return true;
+			}
+
 			const saved = await submit();
 
 			if ( saved && showMessage ) {
-				message.success( __( 'Saved.', 'pressprimer-assignment' ) );
+				message.success(
+					isRegrade
+						? __( 'Grade updated.', 'pressprimer-assignment' )
+						: __( 'Saved.', 'pressprimer-assignment' )
+				);
 			}
 			return saved;
 		},
-		[ submit ]
+		[ submit, dirty, getSubmission ]
 	);
 
 	/**
@@ -652,20 +693,26 @@ const GradingForm = ( {
 	};
 
 	/**
-	 * Leave the screen, after asking if there are unsaved changes.
+	 * Do something that drops unsaved changes, after asking if there are any.
 	 *
-	 * @param {Function} go Where to.
+	 * @param {Function} go     What to do.
+	 * @param {string}   title  The question.
+	 * @param {string}   okText The button that does it.
 	 */
-	const leave = async ( go ) => {
+	const leave = async (
+		go,
+		title = __( 'Leave without saving?', 'pressprimer-assignment' ),
+		okText = __( 'Leave', 'pressprimer-assignment' )
+	) => {
 		if (
 			dirty.isDirty() &&
 			! ( await modal.confirm( {
-				title: __( 'Leave without saving?', 'pressprimer-assignment' ),
+				title,
 				content: __(
 					'Your unsaved changes will be lost.',
 					'pressprimer-assignment'
 				),
-				okText: __( 'Leave', 'pressprimer-assignment' ),
+				okText,
 				okButtonProps: { danger: true },
 				cancelText: __( 'Keep grading', 'pressprimer-assignment' ),
 			} ) )
@@ -744,6 +791,27 @@ const GradingForm = ( {
 		leave( () => nav.grade( id, { queueContext } ) );
 
 	/**
+	 * Lock a returned grade again, as it was.
+	 */
+	const cancelChange = () => {
+		if ( ! dirty.isDirty() ) {
+			setIsChanging( false );
+			return;
+		}
+
+		// Add-ons' panels have changes of their own, so everything starts
+		// again. 2.x panels read theirs from the wp-admin page.
+		leave(
+			() =>
+				'admin' === surface
+					? nav.grade( submissionId, { queueContext, replace: true } )
+					: onReload(),
+			__( 'Discard your changes?', 'pressprimer-assignment' ),
+			__( 'Discard', 'pressprimer-assignment' )
+		);
+	};
+
+	/**
 	 * Save grade and navigate to next submission.
 	 */
 	const saveAndNext = async () => {
@@ -771,16 +839,34 @@ const GradingForm = ( {
 		}
 	};
 
-	// Auto-save 30 seconds after the last change.
+	// "Change grade" and Cancel replace each other: keep the focus nearby.
 	useEffect( () => {
-		if ( ! hasChanges || isReadOnly ) {
+		if ( wasChangingRef.current === isChanging ) {
+			return;
+		}
+
+		wasChangingRef.current = isChanging;
+
+		if ( ! isChanging ) {
+			changeButtonRef.current?.focus();
+		} else if ( scale ) {
+			resultPickerRef.current.focus();
+		} else {
+			scoreRef.current.focus();
+		}
+	}, [ isChanging, scale ] );
+
+	// Auto-save 30 seconds after the last change. Never a grade the student
+	// already has: that would email them.
+	useEffect( () => {
+		if ( ! hasChanges || isReturned ) {
 			return;
 		}
 
 		const timer = setTimeout( () => saveGrade( false ), 30000 );
 
 		return () => clearTimeout( timer );
-	}, [ hasChanges, isReadOnly, revision, saveGrade ] );
+	}, [ hasChanges, isReturned, revision, saveGrade ] );
 
 	// Ask before the page closes. The dashboard has its own guard.
 	useEffect( () => {
@@ -860,6 +946,7 @@ const GradingForm = ( {
 	const preview = getGradePreview( {
 		score,
 		hasChanges,
+		isReadOnly,
 		submission,
 		assignment,
 		lateStatus,
@@ -1337,6 +1424,25 @@ const GradingForm = ( {
 
 						<Divider />
 
+						{ isChanging && (
+							<Alert
+								className="ppa-change-grade-notice"
+								type="warning"
+								showIcon
+								message={
+									data.regradeEmails
+										? __(
+												'The student already has this grade. Saving changes it and emails them.',
+												'pressprimer-assignment'
+										  )
+										: __(
+												'The student already has this grade. Saving changes it.',
+												'pressprimer-assignment'
+										  )
+								}
+							/>
+						) }
+
 						{ scale && (
 							<ResultPicker
 								ref={ resultPickerRef }
@@ -1348,6 +1454,7 @@ const GradingForm = ( {
 									scale,
 									verdict,
 									hasChanges,
+									isReadOnly,
 									submission,
 								} ) }
 								disabled={ isReadOnly }
@@ -1370,6 +1477,7 @@ const GradingForm = ( {
 								<Space align="center" wrap>
 									<InputNumber
 										id="ppa-score-input"
+										ref={ scoreRef }
 										value={ score }
 										onChange={ changeScore }
 										status={
@@ -1633,7 +1741,34 @@ const GradingForm = ( {
 						<Divider />
 
 						{ /* Bottom Actions */ }
-						{ ! isReadOnly ? (
+						{ isChanging && (
+							<div className="ppa-grading-submit">
+								<Space wrap>
+									<Button
+										type="primary"
+										icon={ <SaveOutlined /> }
+										loading={ saving }
+										disabled={ ! hasChanges }
+										onClick={ () => saveGrade() }
+									>
+										{ __(
+											'Save changes',
+											'pressprimer-assignment'
+										) }
+									</Button>
+									<Button
+										disabled={ saving }
+										onClick={ cancelChange }
+									>
+										{ __(
+											'Cancel',
+											'pressprimer-assignment'
+										) }
+									</Button>
+								</Space>
+							</div>
+						) }
+						{ ! isReturned && (
 							<div className="ppa-grading-submit">
 								<Space wrap>
 									<Button
@@ -1664,7 +1799,8 @@ const GradingForm = ( {
 									</Button>
 								</Space>
 							</div>
-						) : (
+						) }
+						{ isReadOnly && (
 							<div className="ppa-returned-notice">
 								<Tag
 									color="green"
@@ -1675,6 +1811,16 @@ const GradingForm = ( {
 										'pressprimer-assignment'
 									) }
 								</Tag>
+								<Button
+									ref={ changeButtonRef }
+									icon={ <EditOutlined /> }
+									onClick={ () => setIsChanging( true ) }
+								>
+									{ __(
+										'Change grade',
+										'pressprimer-assignment'
+									) }
+								</Button>
 							</div>
 						) }
 

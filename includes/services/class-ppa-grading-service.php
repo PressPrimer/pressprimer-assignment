@@ -35,6 +35,14 @@ class PressPrimer_Assignment_Grading_Service {
 	private $in_transaction = false;
 
 	/**
+	 * Whether the actions of a changed grade are firing
+	 *
+	 * @since 3.0.0
+	 * @var bool
+	 */
+	private static $is_regrading = false;
+
+	/**
 	 * Grade a submission
 	 *
 	 * Validates the score or result, determines pass/fail, updates the
@@ -88,6 +96,8 @@ class PressPrimer_Assignment_Grading_Service {
 				__( 'Assignment not found for this submission.', 'pressprimer-assignment' )
 			);
 		}
+
+		$args['regrade'] = false;
 
 		$expected = isset( $args['expected_status'] ) ? array_map( 'strval', (array) $args['expected_status'] ) : [];
 		$refusal  = $this->check_status( $submission, $expected );
@@ -151,10 +161,222 @@ class PressPrimer_Assignment_Grading_Service {
 			$this->fire_graded( $submission, $assignment, $score, $passed );
 		}
 
+		return $this->get_grade_result( $submission, $assignment );
+	}
+
+	/**
+	 * Change a grade the student already has
+	 *
+	 * The submission stays returned. The grading actions don't fire: the work
+	 * isn't graded a second time. Only
+	 * pressprimer_assignment_submission_regraded does, and
+	 * pressprimer_assignment_submission_passed when it passes now and didn't
+	 * before. Nothing reverses what an earlier pass did, such as completing a
+	 * lesson. Saving the same grade and feedback again does nothing.
+	 *
+	 * Doesn't check whether the grader may grade it.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int         $submission_id      Submission ID.
+	 * @param float|null  $score              Score, or null on a qualitative assignment.
+	 * @param string|null $feedback           Feedback HTML. Null keeps the stored feedback.
+	 * @param int         $grading_time_delta Seconds to add to the grading time.
+	 * @param array       $args               As for grade(), without 'expected_status'.
+	 * @return array|WP_Error As from grade(), or an error.
+	 */
+	public function regrade( $submission_id, $score, $feedback, $grading_time_delta = 0, $args = [] ) {
+		$submission = PressPrimer_Assignment_Submission::get( absint( $submission_id ) );
+		if ( ! $submission ) {
+			return new WP_Error(
+				'pressprimer_assignment_submission_not_found',
+				__( 'Submission not found.', 'pressprimer-assignment' )
+			);
+		}
+
+		$assignment = $submission->get_assignment();
+		if ( ! $assignment ) {
+			return new WP_Error(
+				'pressprimer_assignment_assignment_not_found',
+				__( 'Assignment not found for this submission.', 'pressprimer-assignment' )
+			);
+		}
+
+		if ( PressPrimer_Assignment_Submission::STATUS_RETURNED !== $submission->status ) {
+			return new WP_Error(
+				'ppa_not_returned',
+				__( 'The student doesn’t have this grade yet. Grade the submission instead.', 'pressprimer-assignment' ),
+				[ 'status' => 409 ]
+			);
+		}
+
+		$grader = $this->get_grader( $args );
+		if ( is_wp_error( $grader ) ) {
+			return $grader;
+		}
+
+		$verdict = $this->validate_grade( $assignment, $score, isset( $args['verdict'] ) ? $args['verdict'] : null );
+		if ( is_wp_error( $verdict ) ) {
+			return $verdict;
+		}
+
+		$score           = $verdict ? null : (float) $score;
+		$feedback        = null === $feedback ? null : wp_kses_post( $feedback );
+		$before          = clone $submission;
+		$args['regrade'] = true;
+
+		try {
+			$written = $this->write_grade( $submission, $before, $assignment, $score, $verdict, $feedback, $grading_time_delta, $grader, $args );
+		} catch ( Throwable $error ) {
+			$this->end_transaction( false );
+			throw $error;
+		}
+
+		if ( is_wp_error( $written ) ) {
+			return $written;
+		}
+
+		if ( $this->is_regrade( $before, $submission, $args ) ) {
+			$this->fire_regraded( $before, $submission, $assignment );
+		}
+
+		return $this->get_grade_result( $submission, $assignment );
+	}
+
+	/**
+	 * Check whether the actions of a changed grade are firing now
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return bool True while they are.
+	 */
+	public static function is_regrading() {
+		return self::$is_regrading;
+	}
+
+	/**
+	 * Check whether saving a returned grade changed anything for the student
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $before Before.
+	 * @param PressPrimer_Assignment_Submission $after  After.
+	 * @param array                             $args   As for grade(). Add-on data counts as a change.
+	 * @return bool False when it's the same grade and feedback.
+	 */
+	private function is_regrade( $before, $after, $args ) {
+		return ! empty( $args['extras'] ) || ! $this->is_same_grade( $before, $after ) || (string) $before->feedback !== (string) $after->feedback;
+	}
+
+	/**
+	 * Tell everyone about a changed grade
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $before     Before.
+	 * @param PressPrimer_Assignment_Submission $submission After.
+	 * @param PressPrimer_Assignment_Assignment $assignment Its assignment.
+	 */
+	private function fire_regraded( $before, $submission, $assignment ) {
+		$submission_id = (int) $submission->id;
+		$previous      = $this->get_grade_state( $before, $assignment );
+		$current       = $this->get_grade_state( $submission, $assignment );
+		$was_regrading = self::$is_regrading;
+
+		self::$is_regrading = true;
+
+		try {
+			/**
+			 * Fires when a grade the student already has is changed.
+			 *
+			 * The student is emailed here, unless
+			 * pressprimer_assignment_notify_on_regrade says otherwise.
+			 *
+			 * @since 3.0.0
+			 *
+			 * @param int   $submission_id Submission ID.
+			 * @param array $previous      {
+			 *     The grade before.
+			 *
+			 *     @type float|null  $score         Final score, or null for a result.
+			 *     @type float|null  $max_points    Maximum it was graded with, or null for a result.
+			 *     @type string|null $verdict_key   Key of the result, or null for points.
+			 *     @type string|null $verdict_label Its label.
+			 *     @type string      $grade_display The grade as plain text, such as "85 / 100".
+			 *     @type bool        $passed        Whether it passes.
+			 *     @type string      $graded_by     'teacher' or 'ai'.
+			 *     @type int|null    $grader_id     The teacher, or null for AI.
+			 *     @type string      $feedback      Feedback HTML.
+			 * }
+			 * @param array $current       The grade now, with the same keys. Only the feedback may differ.
+			 */
+			do_action( 'pressprimer_assignment_submission_regraded', $submission_id, $previous, $current );
+
+			/** This action is documented in includes/services/class-ppa-grading-service.php */
+			do_action(
+				'pressprimer_assignment_log_event',
+				'grade.regraded',
+				'submission',
+				$submission_id,
+				[
+					'grader_id'     => $submission->grader_id,
+					'assignment_id' => $submission->assignment_id,
+					'previous'      => array_diff_key( $previous, [ 'feedback' => true ] ),
+					'current'       => array_diff_key( $current, [ 'feedback' => true ] ),
+				] + $this->get_log_grader( $submission )
+			);
+
+			if ( $current['passed'] && ! $previous['passed'] ) {
+				/** This action is documented in includes/services/class-ppa-grading-service.php */
+				do_action( 'pressprimer_assignment_submission_passed', $submission_id, $current['score'] );
+			}
+		} finally {
+			self::$is_regrading = $was_regrading;
+		}
+	}
+
+	/**
+	 * Get a submission's grade, for the actions of a changed grade
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission Submission.
+	 * @param PressPrimer_Assignment_Assignment $assignment Its assignment.
+	 * @return array As documented on pressprimer_assignment_submission_regraded.
+	 */
+	private function get_grade_state( $submission, $assignment ) {
+		$score = null !== $submission->score ? (float) $submission->score : null;
+
 		return [
-			'submission_id'         => $submission_id,
-			'score'                 => $score,
-			'passed'                => $passed,
+			'score'         => $score,
+			'max_points'    => null !== $submission->max_points_at_grading ? (float) $submission->max_points_at_grading : null,
+			'verdict_key'   => $submission->verdict_key,
+			'verdict_label' => $submission->verdict_label,
+			'grade_display' => PressPrimer_Assignment_Content_Utils::format_grade( $submission, $assignment ),
+			// Some old grades don't say whether they pass.
+			'passed'        => null !== $submission->passed
+				? (bool) $submission->passed
+				: null !== $score && $score >= (float) $assignment->passing_score,
+			'graded_by'     => $submission->get_graded_by(),
+			'grader_id'     => $submission->grader_id ? (int) $submission->grader_id : null,
+			'feedback'      => (string) $submission->feedback,
+		];
+	}
+
+	/**
+	 * Get what grade() and regrade() return
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Submission $submission Graded submission.
+	 * @param PressPrimer_Assignment_Assignment $assignment Its assignment.
+	 * @return array Result.
+	 */
+	private function get_grade_result( $submission, $assignment ) {
+		return [
+			'submission_id'         => (int) $submission->id,
+			'score'                 => null !== $submission->score ? (float) $submission->score : null,
+			'passed'                => (bool) $submission->passed,
 			'verdict_key'           => $submission->verdict_key,
 			'verdict_label'         => $submission->verdict_label,
 			'grade_display'         => PressPrimer_Assignment_Content_Utils::format_grade( $submission, $assignment ),
@@ -325,7 +547,8 @@ class PressPrimer_Assignment_Grading_Service {
 	 * @return bool False when it became graded, or its score, result or pass changed.
 	 */
 	private function is_same_grade( $before, $after ) {
-		if ( PressPrimer_Assignment_Submission::STATUS_GRADED !== $before->status || null === $before->passed || (int) $before->passed !== (int) $after->passed ) {
+		// A returned grade that's being changed stays returned.
+		if ( $before->status !== $after->status || null === $before->passed || (int) $before->passed !== (int) $after->passed ) {
 			return false;
 		}
 
@@ -404,8 +627,13 @@ class PressPrimer_Assignment_Grading_Service {
 		$passed = (bool) apply_filters( 'pressprimer_assignment_passed', $passed, $submission_id, $score, $passing_score, $verdict );
 
 		// Update submission record.
-		$submission->status = PressPrimer_Assignment_Submission::STATUS_GRADED;
-		$submission->score  = $score;
+		$is_regrade = ! empty( $args['regrade'] );
+
+		if ( ! $is_regrade ) {
+			$submission->status = PressPrimer_Assignment_Submission::STATUS_GRADED;
+		}
+
+		$submission->score = $score;
 		// The label is a snapshot too: renaming the result later doesn't
 		// change grades already given.
 		$submission->verdict_key   = $verdict ? $verdict['key'] : null;
@@ -430,11 +658,20 @@ class PressPrimer_Assignment_Grading_Service {
 		if ( ! $same_grade || $grader['graded_by'] !== $before->get_graded_by() ) {
 			$submission->grader_id = $grader['grader_id'];
 			$submission->graded_by = $grader['graded_by'];
-			$submission->graded_at = current_time( 'mysql', true );
+
+			// The reports take how long grading took from this, so a change
+			// has its own date.
+			if ( ! $is_regrade ) {
+				$submission->graded_at = current_time( 'mysql', true );
+			}
 
 			if ( null !== $grader['ai'] || null !== $submission->get_meta( 'ai_grading' ) ) {
 				$submission->set_meta( 'ai_grading', $grader['ai'] );
 			}
+		}
+
+		if ( $is_regrade && $this->is_regrade( $before, $submission, $args ) ) {
+			$submission->set_meta( 'regraded_at', current_time( 'mysql', true ) );
 		}
 
 		// Accumulate active grading time.
@@ -715,7 +952,7 @@ class PressPrimer_Assignment_Grading_Service {
 				$grader ? (int) $grader['grader_id'] : get_current_user_id(),
 				[
 					'graded_by' => $grader ? $grader['graded_by'] : PressPrimer_Assignment_Submission::GRADED_BY_TEACHER,
-					'regrade'   => false,
+					'regrade'   => ! empty( $args['regrade'] ),
 					'source'    => isset( $args['source'] ) ? $args['source'] : 'rest',
 				]
 			);

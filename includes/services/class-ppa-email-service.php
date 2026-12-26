@@ -108,10 +108,11 @@ class PressPrimer_Assignment_Email_Service {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $submission_id Submission ID.
+	 * @param int  $submission_id Submission ID.
+	 * @param bool $is_regrade    Whether a grade the student already has was changed. It has its own subject.
 	 * @return bool Whether email was sent.
 	 */
-	public static function send_grade_notification( $submission_id ) {
+	public static function send_grade_notification( $submission_id, $is_regrade = false ) {
 		$settings = self::get_settings();
 
 		if ( ! $settings['student_grade_notification'] ) {
@@ -137,7 +138,13 @@ class PressPrimer_Assignment_Email_Service {
 		$subject_template = ! empty( $settings['email_grade_subject'] )
 			? $settings['email_grade_subject']
 			: self::get_default_grade_subject();
-		$body_template    = ! empty( $settings['email_grade_body'] )
+
+		// The saved subject announces a first grade.
+		if ( $is_regrade ) {
+			$subject_template = __( 'Your grade was updated: {assignment_title}', 'pressprimer-assignment' );
+		}
+
+		$body_template = ! empty( $settings['email_grade_body'] )
 			? $settings['email_grade_body']
 			: self::get_default_grade_body();
 
@@ -1009,6 +1016,9 @@ Your assignment "{assignment_title}" has been graded.
 
 		// Send email when a graded submission is returned to the student.
 		add_action( 'pressprimer_assignment_submission_returned', [ __CLASS__, 'on_submission_returned' ], 10, 1 );
+
+		// And again when that grade is changed.
+		add_action( 'pressprimer_assignment_submission_regraded', [ __CLASS__, 'on_submission_regraded' ], 10, 1 );
 	}
 
 	/**
@@ -1045,5 +1055,46 @@ Your assignment "{assignment_title}" has been graded.
 
 		// Send grade notification to student.
 		self::send_grade_notification( $submission_id );
+	}
+
+	/**
+	 * Handle a changed grade
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $submission_id Submission ID.
+	 */
+	public static function on_submission_regraded( $submission_id ) {
+		if ( self::is_regrade_notified( $submission_id ) ) {
+			self::send_grade_notification( absint( $submission_id ), true );
+		}
+	}
+
+	/**
+	 * Check whether the student is emailed when a grade they have is changed
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $submission_id Submission ID.
+	 * @return bool True when they are.
+	 */
+	public static function is_regrade_notified( $submission_id ) {
+		$settings = self::get_settings();
+
+		if ( empty( $settings['student_grade_notification'] ) ) {
+			return false;
+		}
+
+		/**
+		 * Filters whether the student is emailed when a grade they already have is changed.
+		 *
+		 * Also asked when the grading screen opens, to tell the teacher.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param bool $notify        Default true. Not asked when grade emails are off in the settings.
+		 * @param int  $submission_id Submission ID.
+		 */
+		return (bool) apply_filters( 'pressprimer_assignment_notify_on_regrade', true, absint( $submission_id ) );
 	}
 }

@@ -84,6 +84,8 @@ const SettingsPanel = ( {
 	// administrators, and on the dashboard.
 	const { touchpoints } = data;
 
+	// School 3.0 can grade and return the work too.
+	const isAutoFinalized = !! data.school_auto_finalize?.effective;
 	// Auto-grading needs School with an AI provider set up.
 	const canAutoGrade =
 		site.addons.school && !! data.school_provider_configured;
@@ -628,10 +630,17 @@ const SettingsPanel = ( {
 										) }
 									</span>
 									<Tooltip
-										title={ __(
-											'When enabled, an AI grading suggestion is generated automatically after each student submission. Instructors review and apply the suggestion on the grading page.',
-											'pressprimer-assignment'
-										) }
+										title={
+											isAutoFinalized
+												? __(
+														'When enabled, each student submission is graded by AI and returned automatically.',
+														'pressprimer-assignment'
+												  )
+												: __(
+														'When enabled, an AI grading suggestion is generated automatically after each student submission. Instructors review and apply the suggestion on the grading page.',
+														'pressprimer-assignment'
+												  )
+										}
 									>
 										<QuestionCircleOutlined
 											style={ {
@@ -646,10 +655,17 @@ const SettingsPanel = ( {
 						<Alert
 							type="info"
 							showIcon
-							message={ __(
-								'AI grading generates feedback suggestions automatically after each submission. Instructors review, edit, and apply the suggestions before returning grades to students — the AI never grades directly.',
-								'pressprimer-assignment'
-							) }
+							message={
+								isAutoFinalized
+									? __(
+											'AI grades and returns submissions on this assignment automatically. Teachers can change a returned grade.',
+											'pressprimer-assignment'
+									  )
+									: __(
+											'AI grading generates feedback suggestions automatically after each submission. Instructors review, edit, and apply the suggestions before returning grades to students.',
+											'pressprimer-assignment'
+									  )
+							}
 							style={ {
 								marginBottom: 0,
 							} }

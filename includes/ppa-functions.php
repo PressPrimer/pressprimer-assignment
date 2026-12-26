@@ -318,6 +318,23 @@ if ( ! function_exists( 'pressprimer_assignment_grade_submission' ) ) {
 	}
 }
 
+if ( ! function_exists( 'pressprimer_assignment_is_regrading' ) ) {
+	/**
+	 * Check whether a returned grade is being changed.
+	 *
+	 * True while pressprimer_assignment_submission_regraded and, on a change
+	 * from not passing to passing, pressprimer_assignment_submission_passed
+	 * fire. A listener on both can then skip the second.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return bool True while those actions fire.
+	 */
+	function pressprimer_assignment_is_regrading() {
+		return PressPrimer_Assignment_Grading_Service::is_regrading();
+	}
+}
+
 if ( ! function_exists( 'pressprimer_assignment_get_grading_scale' ) ) {
 	/**
 	 * Get the results a qualitative assignment is graded with.

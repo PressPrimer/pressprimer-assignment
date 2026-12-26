@@ -229,6 +229,14 @@ class PressPrimer_Assignment_Plugin {
 			[ 'PressPrimer_Assignment_Statistics_Service', 'clear_all_caches' ]
 		);
 
+		// Clear caches when a returned grade is changed.
+		add_action(
+			'pressprimer_assignment_submission_regraded',
+			[ 'PressPrimer_Assignment_Statistics_Service', 'clear_all_caches' ],
+			10,
+			0
+		);
+
 		// Clear caches when a submission is deleted.
 		add_action(
 			'pressprimer_assignment_submission_deleted',

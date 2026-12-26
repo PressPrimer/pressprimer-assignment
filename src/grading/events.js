@@ -11,12 +11,14 @@ const emit = ( name, detail ) =>
 /**
  * Announce a saved grade, and that it was returned when it was.
  *
- * @param {{submissionId: number, status: string, surface: string}} detail Event detail.
+ * Changing a grade the student already has doesn't return it again.
+ *
+ * @param {{submissionId: number, status: string, surface: string, regrade: boolean}} detail Event detail.
  */
 export const emitGradeSaved = ( detail ) => {
 	emit( 'ppa-grade-saved', detail );
 
-	if ( 'returned' === detail.status ) {
+	if ( 'returned' === detail.status && ! detail.regrade ) {
 		emit( 'ppa-submission-returned', {
 			submissionId: detail.submissionId,
 			surface: detail.surface,

@@ -52,7 +52,7 @@ const getLoadErrorMessage = ( error ) => {
  * @param {Function} [props.getPopupContainer] Returns the element popups belong in.
  * @param {Object}   [props.theme]             Ant Design's theme.
  * @param {Function} [props.onError]           Called with { status, code } when loading fails. The screen then shows nothing.
- * @param {Function} props.children            Gets the data, returns the screen.
+ * @param {Function} props.children            Gets the data and a function that loads the screen again, returns the screen.
  */
 const SubmissionLoader = ( {
 	submissionId,
@@ -67,6 +67,12 @@ const SubmissionLoader = ( {
 } ) => {
 	const [ data, setData ] = useState( initialData );
 	const [ error, setError ] = useState( null );
+	const [ attempt, setAttempt ] = useState( 0 );
+
+	const reload = () => {
+		setData( null );
+		setAttempt( attempt + 1 );
+	};
 
 	useEffect( () => {
 		if ( data ) {
@@ -96,9 +102,9 @@ const SubmissionLoader = ( {
 		return () => {
 			isCurrent = false;
 		};
-		// Once: a screen for another submission is mounted again.
+		// Once, and when asked: a screen for another submission is mounted again.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [] );
+	}, [ attempt ] );
 
 	// Front of the browser tab's title. wp-admin has it from the server.
 	const title = 'dashboard' === surface ? data?.title : '';
@@ -166,7 +172,7 @@ const SubmissionLoader = ( {
 
 	return (
 		<GradingProvider value={ context }>
-			{ children( data ) }
+			{ children( data, reload ) }
 		</GradingProvider>
 	);
 };

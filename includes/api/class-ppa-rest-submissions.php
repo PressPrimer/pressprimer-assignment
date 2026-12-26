@@ -709,8 +709,21 @@ class PressPrimer_Assignment_REST_Submissions {
 			'source'  => 'rest',
 		];
 
-		// Returned work is read-only over REST, as in the grading screen.
-		// (3.0's "Change grade" adds an explicit regrade path.)
+		// "Change grade": the request has to say so.
+		if ( rest_sanitize_boolean( $request->get_param( 'regrade' ) ?? false ) ) {
+			$grading_service = new PressPrimer_Assignment_Grading_Service();
+			$result          = $grading_service->regrade( $id, null !== $score ? floatval( $score ) : null, null !== $feedback ? wp_kses_post( $feedback ) : null, $grading_time_delta, $save_args );
+
+			if ( is_wp_error( $result ) ) {
+				return $this->get_save_error( $result );
+			}
+
+			$result['status'] = PressPrimer_Assignment_Submission::STATUS_RETURNED;
+
+			return $this->get_save_response( $result, $id, $extras );
+		}
+
+		// Otherwise returned work is read-only, as in the grading screen.
 		if ( PressPrimer_Assignment_Submission::STATUS_RETURNED === $submission->status ) {
 			if ( $has_grade || null !== $feedback || $extras || in_array( $new_status, [ 'submitted', 'grading', 'returned' ], true ) ) {
 				return new WP_Error(

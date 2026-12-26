@@ -25,8 +25,8 @@ const explainScore = () => {
 /**
  * Build the grade API.
  *
- * Its getters always have the latest values, also right after a setter. On a
- * returned submission the setters do nothing.
+ * Its getters always have the latest values, also right after a setter. While
+ * the form is read-only the setters do nothing.
  *
  * @param {Object}        form                  The form's side.
  * @param {Object[]|null} form.scale            Results to grade with, or null for points.
@@ -38,6 +38,7 @@ const explainScore = () => {
  * @param {Function}      form.getFeedback      Returns the feedback HTML.
  * @param {Function}      form.changeFeedback   Sets it as a change.
  * @param {Function}      form.getSubmission    Returns the submission.
+ * @param {Function}      form.isLocked         Returns whether the form is read-only.
  * @param {Function}      form.insertHtml       Inserts safe HTML in the feedback.
  * @return {Object} API.
  */
@@ -51,6 +52,7 @@ export const createGradeApi = ( {
 	getFeedback,
 	changeFeedback,
 	getSubmission,
+	isLocked,
 	insertHtml,
 } ) => {
 	const isReturned = () => getSubmission().status === 'returned';
@@ -75,7 +77,7 @@ export const createGradeApi = ( {
 					? score === current
 					: Math.abs( score - current ) <= 0.001;
 
-			if ( ! isReturned() && ! Number.isNaN( score ) && ! isSame ) {
+			if ( ! isLocked() && ! Number.isNaN( score ) && ! isSame ) {
 				changeScore( score );
 			}
 		},
@@ -85,7 +87,7 @@ export const createGradeApi = ( {
 			const verdict = key ?? null;
 
 			if (
-				! isReturned() &&
+				! isLocked() &&
 				verdict !== getVerdict() &&
 				( null === verdict || findResult( scale, verdict ) )
 			) {
@@ -100,7 +102,7 @@ export const createGradeApi = ( {
 		 * @param {string}      source 'rubric', 'ai', or the name to show. Each source has one suggestion.
 		 */
 		suggestVerdict( key, source ) {
-			if ( scale && source && ! isReturned() ) {
+			if ( scale && source && ! isLocked() ) {
 				changeSuggestion(
 					source,
 					findResult( scale, key )?.key || null
@@ -111,7 +113,7 @@ export const createGradeApi = ( {
 		setFeedback( html ) {
 			const feedback = sanitizeHtml( html || '' );
 
-			if ( ! isReturned() && feedback !== getFeedback() ) {
+			if ( ! isLocked() && feedback !== getFeedback() ) {
 				changeFeedback( feedback );
 			}
 		},
@@ -129,10 +131,12 @@ export const createGradeApi = ( {
 				content || ''
 			);
 
-			if ( ! isReturned() && html ) {
+			if ( ! isLocked() && html ) {
 				insertHtml( html, at );
 			}
 		},
+		// Whether the student has the grade. It can be changed even then, with
+		// "Change grade": see readOnly.
 		isReturned,
 	};
 };

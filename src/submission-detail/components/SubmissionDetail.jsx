@@ -142,8 +142,6 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 		label: submission.status,
 		color: 'default',
 	};
-	const hasActions =
-		'returned' !== submission.status || editAssignmentUrl || canDelete;
 	const score = submission.score;
 	const feedback = submission.feedback || '';
 	const scale = getScale( assignment );
@@ -302,6 +300,16 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 						>
 							{ submission.formatted_returned_at ||
 								submission.returned_at }
+						</Descriptions.Item>
+					) }
+					{ submission.regraded_at && (
+						<Descriptions.Item
+							label={ __(
+								'Grade changed',
+								'pressprimer-assignment'
+							) }
+						>
+							{ submission.formatted_regraded_at }
 						</Descriptions.Item>
 					) }
 				</Descriptions>
@@ -511,66 +519,58 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 			</div>
 
 			{ /* Actions */ }
-			{ hasActions && (
-				<Card title={ __( 'Actions', 'pressprimer-assignment' ) }>
-					<Space wrap>
-						{ /* A returned grade can't be changed. */ }
-						{ 'returned' !== submission.status && (
-							<Tooltip
-								title={ __(
-									'Open in the full grading interface with keyboard shortcuts and workflow tools',
-									'pressprimer-assignment'
-								) }
-							>
-								<Button
-									type="primary"
-									icon={ <EditOutlined /> }
-									href={
-										nav.gradeUrl( submissionId ) ||
-										undefined
-									}
-									onClick={ followLink( () =>
-										nav.grade( submissionId )
-									) }
-								>
-									{ __(
-										'Open in Grading Interface',
-										'pressprimer-assignment'
-									) }
-								</Button>
-							</Tooltip>
+			<Card title={ __( 'Actions', 'pressprimer-assignment' ) }>
+				<Space wrap>
+					<Tooltip
+						title={ __(
+							'Open in the full grading interface with keyboard shortcuts and workflow tools',
+							'pressprimer-assignment'
 						) }
+					>
+						<Button
+							type="primary"
+							icon={ <EditOutlined /> }
+							href={ nav.gradeUrl( submissionId ) || undefined }
+							onClick={ followLink( () =>
+								nav.grade( submissionId )
+							) }
+						>
+							{ __(
+								'Open in Grading Interface',
+								'pressprimer-assignment'
+							) }
+						</Button>
+					</Tooltip>
 
-						{ editAssignmentUrl && (
-							<Button
-								icon={ <FormOutlined /> }
-								href={ editAssignmentUrl }
-								onClick={ followLink( () =>
-									nav.editAssignment( assignment.id )
-								) }
-							>
-								{ __(
-									'Edit Assignment',
-									'pressprimer-assignment'
-								) }
-							</Button>
-						) }
+					{ editAssignmentUrl && (
+						<Button
+							icon={ <FormOutlined /> }
+							href={ editAssignmentUrl }
+							onClick={ followLink( () =>
+								nav.editAssignment( assignment.id )
+							) }
+						>
+							{ __(
+								'Edit Assignment',
+								'pressprimer-assignment'
+							) }
+						</Button>
+					) }
 
-						{ canDelete && (
-							<Button
-								danger
-								icon={ <DeleteOutlined /> }
-								onClick={ confirmDelete }
-							>
-								{ __(
-									'Delete Submission',
-									'pressprimer-assignment'
-								) }
-							</Button>
-						) }
-					</Space>
-				</Card>
-			) }
+					{ canDelete && (
+						<Button
+							danger
+							icon={ <DeleteOutlined /> }
+							onClick={ confirmDelete }
+						>
+							{ __(
+								'Delete Submission',
+								'pressprimer-assignment'
+							) }
+						</Button>
+					) }
+				</Space>
+			</Card>
 		</div>
 	);
 };

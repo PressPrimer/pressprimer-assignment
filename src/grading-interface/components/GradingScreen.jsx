@@ -47,11 +47,12 @@ const GradingScreen = ( {
 		theme={ theme }
 		onError={ onError }
 	>
-		{ ( loaded ) =>
+		{ ( loaded, reload ) =>
 			loaded.assignment ? (
 				<GradingForm
 					submissionId={ submissionId }
 					data={ loaded }
+					onReload={ reload }
 					queueContext={ queueContext }
 					onSaved={ onSaved }
 					onDirtyChange={ onDirtyChange }
