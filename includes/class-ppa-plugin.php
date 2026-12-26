@@ -415,6 +415,12 @@ class PressPrimer_Assignment_Plugin {
 			$submissions_api->init();
 		}
 
+		// Learners' own submissions REST API.
+		if ( class_exists( 'PressPrimer_Assignment_REST_My_Submissions' ) ) {
+			$my_submissions_api = new PressPrimer_Assignment_REST_My_Submissions();
+			$my_submissions_api->init();
+		}
+
 		// Settings REST API.
 		if ( class_exists( 'PressPrimer_Assignment_REST_Settings' ) ) {
 			$settings_api = new PressPrimer_Assignment_REST_Settings();

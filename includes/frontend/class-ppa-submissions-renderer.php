@@ -76,7 +76,7 @@ class PressPrimer_Assignment_Submissions_Renderer {
 			// Find the page URL for this assignment, linking to the specific submission.
 			$view_url = '';
 			if ( $assignment && 'published' === $assignment->status ) {
-				$base_url = $this->get_assignment_url( $assignment );
+				$base_url = self::get_assignment_url( $assignment );
 				if ( $base_url ) {
 					$view_url = add_query_arg( 'pressprimer_assignment_submission', absint( $submission->id ), $base_url );
 				}
@@ -180,7 +180,7 @@ class PressPrimer_Assignment_Submissions_Renderer {
 	 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
 	 * @return string Page permalink or empty string if not found.
 	 */
-	private function get_assignment_url( $assignment ) {
+	public static function get_assignment_url( $assignment ) {
 		global $wpdb;
 
 		$assignment_id = absint( $assignment->id );
@@ -204,9 +204,11 @@ class PressPrimer_Assignment_Submissions_Renderer {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$post_id = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT ID FROM {$wpdb->posts} WHERE post_status = %s AND post_content LIKE %s LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb->posts is a core table name.
+				"SELECT ID FROM {$wpdb->posts} WHERE post_status = %s AND ( post_content LIKE %s OR post_content LIKE %s ) LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb->posts is a core table name.
 				'publish',
-				'%wp:pressprimer-assignment/assignment%"assignmentId":' . $wpdb->esc_like( (string) $assignment_id ) . '%'
+				// The number ends here: 12 must not find 123.
+				'%wp:pressprimer-assignment/assignment%"assignmentId":' . $wpdb->esc_like( (string) $assignment_id ) . '}%',
+				'%wp:pressprimer-assignment/assignment%"assignmentId":' . $wpdb->esc_like( (string) $assignment_id ) . ',%'
 			)
 		);
 

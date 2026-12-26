@@ -203,11 +203,11 @@ class PressPrimer_Assignment_Submission_Rows {
 	 *
 	 * @since 3.0.0
 	 *
-	 * @param object                            $row        The row as loaded.
+	 * @param object                            $row        The row as loaded, or a submission.
 	 * @param PressPrimer_Assignment_Assignment $assignment The row's assignment.
 	 * @return bool True when late.
 	 */
-	private static function is_late( $row, $assignment ) {
+	public static function is_late( $row, $assignment ) {
 		if ( empty( $row->submitted_at ) || empty( $row->user_id ) ) {
 			return false;
 		}

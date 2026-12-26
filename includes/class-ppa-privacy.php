@@ -287,6 +287,8 @@ class PressPrimer_Assignment_Privacy {
 			];
 		}
 
+		delete_user_meta( $user->ID, PressPrimer_Assignment_REST_My_Submissions::LAST_SEEN_META );
+
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
 		$files_table       = $wpdb->prefix . 'ppa_submission_files';
 		$items_removed     = 0;
