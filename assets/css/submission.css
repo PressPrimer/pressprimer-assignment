@@ -188,9 +188,12 @@
 	min-width: 0;
 }
 
-h3.ppa-meta-label {
+/* Specific enough to keep a theme's or an LMS's heading styles out. */
+.ppa-assignment .ppa-meta-results h3.ppa-meta-label {
 	margin-top: 0;
 	margin-bottom: var(--ppa-space-sm);
+	font-size: 0.75rem;
+	line-height: var(--ppa-line-height);
 }
 
 .ppa-result-scale {
