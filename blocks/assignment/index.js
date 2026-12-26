@@ -89,6 +89,8 @@ function Edit( props ) {
 		}
 	}, [ assignmentId, assignments ] );
 
+	const isQualitative = 'qualitative' === selectedAssignment?.grading_type;
+
 	// Build options for select.
 	const assignmentOptions = [
 		{
@@ -154,28 +156,43 @@ function Edit( props ) {
 							{ selectedAssignment.title }
 						</h3>
 						<div className="ppa-assignment-block-preview-meta">
-							{ selectedAssignment.max_points > 0 && (
+							{ isQualitative && (
 								<span className="ppa-assignment-block-preview-meta-item">
-									<strong>
-										{ selectedAssignment.max_points }
-									</strong>{ ' ' }
 									{ __(
-										'max points',
+										'Results:',
 										'pressprimer-assignment'
-									) }
+									) }{ ' ' }
+									<strong>
+										{ selectedAssignment.grading_scale
+											.map( ( { label } ) => label )
+											.join( ' / ' ) }
+									</strong>
 								</span>
 							) }
-							{ selectedAssignment.passing_score > 0 && (
-								<span className="ppa-assignment-block-preview-meta-item">
-									<strong>
-										{ selectedAssignment.passing_score }
-									</strong>{ ' ' }
-									{ __(
-										'pts to pass',
-										'pressprimer-assignment'
-									) }
-								</span>
-							) }
+							{ ! isQualitative &&
+								selectedAssignment.max_points > 0 && (
+									<span className="ppa-assignment-block-preview-meta-item">
+										<strong>
+											{ selectedAssignment.max_points }
+										</strong>{ ' ' }
+										{ __(
+											'max points',
+											'pressprimer-assignment'
+										) }
+									</span>
+								) }
+							{ ! isQualitative &&
+								selectedAssignment.passing_score > 0 && (
+									<span className="ppa-assignment-block-preview-meta-item">
+										<strong>
+											{ selectedAssignment.passing_score }
+										</strong>{ ' ' }
+										{ __(
+											'pts to pass',
+											'pressprimer-assignment'
+										) }
+									</span>
+								) }
 						</div>
 						{ ( () => {
 							// Strip HTML tags from the rich text description
@@ -301,10 +318,17 @@ function Edit( props ) {
 					/>
 					<ToggleControl
 						__nextHasNoMarginBottom
-						label={ __(
-							'Show Max Points',
-							'pressprimer-assignment'
-						) }
+						label={
+							isQualitative
+								? __(
+										'Show Possible Results',
+										'pressprimer-assignment'
+								  )
+								: __(
+										'Show Max Points',
+										'pressprimer-assignment'
+								  )
+						}
 						checked={ showMaxPoints }
 						onChange={ ( value ) =>
 							setAttributes( { showMaxPoints: value } )

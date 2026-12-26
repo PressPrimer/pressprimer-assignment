@@ -410,7 +410,7 @@ class PressPrimer_Assignment_Assignment_Renderer {
 			<?php
 		}
 
-		// Meta (points, passing score, file info).
+		// Meta (points and passing score, or results; file info).
 		if ( $this->should_show_meta( $assignment, $display ) ) {
 			$this->render_meta( $assignment, $display );
 		}
@@ -434,24 +434,31 @@ class PressPrimer_Assignment_Assignment_Renderer {
 		if ( ! empty( $assignment->grading_guidelines ) || has_filter( 'pressprimer_assignment_grading_guidelines_output' ) ) {
 			$guidelines_html = '';
 			if ( ! empty( $assignment->grading_guidelines ) ) {
+				// The results already have a heading like the usual one.
+				$guidelines_heading = $assignment->is_qualitative()
+					? __( 'Grading Guidelines', 'pressprimer-assignment' )
+					: __( 'How You\'ll Be Graded', 'pressprimer-assignment' );
+
 				$guidelines_html = '<div class="ppa-assignment-instructions">'
-					. '<h3 class="ppa-instructions-heading">' . esc_html__( 'How You\'ll Be Graded', 'pressprimer-assignment' ) . '</h3>'
+					. '<h3 class="ppa-instructions-heading">' . esc_html( $guidelines_heading ) . '</h3>'
 					. '<div class="ppa-instructions-content">' . wp_kses_post( PressPrimer_Assignment_Content_Utils::strip_trailing_empty_paragraphs( wpautop( $assignment->grading_guidelines ) ) ) . '</div>'
 					. '</div>';
 			}
 
-			/**
-			 * Filters the grading guidelines HTML output.
-			 *
-			 * Allows addons (e.g., Educator's rubric) to replace the guidelines
-			 * with alternative content like a read-only rubric display.
-			 *
-			 * @since 2.0.0
-			 *
-			 * @param string $guidelines_html The default grading guidelines HTML.
-			 * @param int    $assignment_id   The assignment ID.
-			 */
-			$guidelines_html = apply_filters( 'pressprimer_assignment_grading_guidelines_output', $guidelines_html, $assignment->id );
+			if ( ! $this->has_points_only_rubric( $assignment ) ) {
+				/**
+				 * Filters the grading guidelines HTML output.
+				 *
+				 * Allows addons (e.g., Educator's rubric) to replace the guidelines
+				 * with alternative content like a read-only rubric display.
+				 *
+				 * @since 2.0.0
+				 *
+				 * @param string $guidelines_html The default grading guidelines HTML.
+				 * @param int    $assignment_id   The assignment ID.
+				 */
+				$guidelines_html = apply_filters( 'pressprimer_assignment_grading_guidelines_output', $guidelines_html, $assignment->id );
+			}
 
 			if ( ! empty( $guidelines_html ) ) {
 				echo wp_kses_post( $guidelines_html );
@@ -459,6 +466,23 @@ class PressPrimer_Assignment_Assignment_Renderer {
 		}
 
 		return ob_get_clean();
+	}
+
+	/**
+	 * Check whether a rubric could only show points for a qualitative assignment
+	 *
+	 * Educator 2.x keeps a rubric after its assignment became qualitative, and
+	 * would show the learner its points.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Assignment $assignment Assignment instance.
+	 * @return bool True when add-ons' rubrics must stay hidden.
+	 */
+	private function has_points_only_rubric( $assignment ) {
+		return $assignment->is_qualitative()
+			&& defined( 'PRESSPRIMER_ASSIGNMENT_EDUCATOR_VERSION' )
+			&& version_compare( PRESSPRIMER_ASSIGNMENT_EDUCATOR_VERSION, '3.0.0-dev', '<' );
 	}
 
 	/**
@@ -688,7 +712,7 @@ class PressPrimer_Assignment_Assignment_Renderer {
 	 * @return bool True if meta should display.
 	 */
 	private function should_show_meta( $assignment, $display ) {
-		if ( ! empty( $display['show_max_points'] ) && $assignment->max_points > 0 ) {
+		if ( ! empty( $display['show_max_points'] ) && ( $assignment->is_qualitative() || $assignment->max_points > 0 ) ) {
 			return true;
 		}
 
@@ -703,7 +727,8 @@ class PressPrimer_Assignment_Assignment_Renderer {
 	/**
 	 * Render assignment meta section
 	 *
-	 * Displays points, passing score, and file requirements.
+	 * Displays points and passing score, or the results a qualitative
+	 * assignment can get, and file requirements.
 	 *
 	 * @since 1.0.0
 	 *
@@ -713,7 +738,24 @@ class PressPrimer_Assignment_Assignment_Renderer {
 	private function render_meta( $assignment, $display ) {
 		?>
 		<div class="ppa-assignment-meta">
-			<?php if ( ! empty( $display['show_max_points'] ) && $assignment->max_points > 0 ) : ?>
+			<?php if ( ! empty( $display['show_max_points'] ) && $assignment->is_qualitative() ) : ?>
+				<div class="ppa-meta-item ppa-meta-results">
+					<h3 class="ppa-meta-label"><?php esc_html_e( 'How this is graded', 'pressprimer-assignment' ); ?></h3>
+					<ul class="ppa-result-scale">
+						<?php foreach ( $assignment->get_grading_scale() as $ppa_result ) : ?>
+							<li>
+								<strong><?php echo esc_html( $ppa_result['label'] ); ?></strong>
+								<?php if ( $ppa_result['passing'] ) : ?>
+									<span class="ppa-result-passing"><?php esc_html_e( 'Passing', 'pressprimer-assignment' ); ?></span>
+								<?php endif; ?>
+								<?php if ( '' !== $ppa_result['description'] ) : ?>
+									<div class="ppa-grade-description"><?php echo esc_html( $ppa_result['description'] ); ?></div>
+								<?php endif; ?>
+							</li>
+						<?php endforeach; ?>
+					</ul>
+				</div>
+			<?php elseif ( ! empty( $display['show_max_points'] ) && $assignment->max_points > 0 ) : ?>
 				<div class="ppa-meta-item">
 					<span class="ppa-meta-label"><?php esc_html_e( 'Points', 'pressprimer-assignment' ); ?></span>
 					<span class="ppa-meta-value"><?php echo esc_html( PressPrimer_Assignment_Content_Utils::format_points( $assignment->max_points ) ); ?></span>

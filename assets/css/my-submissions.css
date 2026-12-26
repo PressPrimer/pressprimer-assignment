@@ -152,6 +152,10 @@
 	color: var(--ppa-error);
 }
 
+.ppa-score-not-yet {
+	color: var(--ppa-text);
+}
+
 .ppa-score-pending {
 	color: var(--ppa-text-light);
 }

@@ -182,6 +182,56 @@
 	color: var(--ppa-text);
 }
 
+/* The results a qualitative assignment can get. */
+.ppa-meta-results {
+	flex: 1 1 100%;
+	min-width: 0;
+}
+
+h3.ppa-meta-label {
+	margin-top: 0;
+	margin-bottom: var(--ppa-space-sm);
+}
+
+.ppa-result-scale {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	color: var(--ppa-text);
+	overflow-wrap: anywhere;
+}
+
+.ppa-result-scale > li {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ppa-result-scale > li + li {
+	margin-top: var(--ppa-space-md);
+}
+
+.ppa-result-scale strong {
+	font-weight: 600;
+}
+
+.ppa-result-passing {
+	display: inline-block;
+	margin-inline-start: var(--ppa-space-xs);
+	padding: 0 var(--ppa-space-sm);
+	border: 1px solid var(--ppa-success);
+	border-radius: var(--ppa-radius-sm);
+	color: var(--ppa-text);
+	font-size: 0.75rem;
+}
+
+.ppa-grade-description {
+	margin-top: var(--ppa-space-xs);
+	color: var(--ppa-text-secondary);
+	font-size: 0.875rem;
+	white-space: pre-line;
+}
+
 /* ==========================================================================
    Instructions
    ========================================================================== */
@@ -917,6 +967,19 @@
 
 .ppa-grade-failed .ppa-grade-score {
 	color: var(--ppa-error);
+}
+
+/* A result that doesn't pass isn't an error. */
+.ppa-grade-not-yet {
+	border: 2px solid var(--ppa-warning);
+}
+
+.ppa-grade-result {
+	font-size: 2rem;
+	letter-spacing: normal;
+	line-height: 1.3;
+	margin-bottom: 0;
+	overflow-wrap: anywhere;
 }
 
 .ppa-pass-badge {
@@ -1717,6 +1780,10 @@
 
 .ppa-submission-card-points.ppa-failed {
 	color: var(--ppa-error);
+}
+
+.ppa-submission-card-points.ppa-not-yet {
+	color: var(--ppa-text);
 }
 
 .ppa-submission-card-ungraded {

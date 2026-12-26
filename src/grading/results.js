@@ -5,6 +5,8 @@
  * @since 3.0.0
  */
 
+import { formatGrade } from '../shared/utils/grade';
+
 /**
  * Get the results an assignment is graded with.
  *
@@ -50,7 +52,7 @@ export const getResultPreview = ( {
 		( submission.status === 'returned' || ! hasChanges )
 	) {
 		return {
-			label: submission.verdict_label || submission.verdict_key,
+			label: formatGrade( submission ),
 			passed: !! submission.passed,
 		};
 	}

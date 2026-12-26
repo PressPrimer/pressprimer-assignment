@@ -184,33 +184,29 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 	<?php if ( PressPrimer_Assignment_Submission::STATUS_RETURNED === $submission->status ) : ?>
 
-		<div class="ppa-grade-display <?php echo $submission->passed ? 'ppa-grade-passed' : 'ppa-grade-failed'; ?>">
+		<?php
+		$ppa_grade        = PressPrimer_Assignment_Content_Utils::format_grade( $submission, $assignment );
+		$ppa_has_result   = ! empty( $submission->verdict_key );
+		$ppa_result       = $ppa_has_result ? $assignment->get_scale_entry( $submission->verdict_key ) : null;
+		$ppa_failed_class = $ppa_has_result ? 'ppa-grade-not-yet' : 'ppa-grade-failed';
+		?>
+		<div class="ppa-grade-display <?php echo esc_attr( $submission->passed ? 'ppa-grade-passed' : $ppa_failed_class ); ?>">
 			<h4 class="ppa-sr-only"><?php esc_html_e( 'Your Grade', 'pressprimer-assignment' ); ?></h4>
 
-			<div class="ppa-grade-score">
-				<?php
-				// Prefer the max_points snapshot recorded at grade time so an
-				// admin editing the assignment's max_points later doesn't
-				// retroactively shift displayed scores. Pre-snapshot rows
-				// have a null value and fall back to the live max.
-				$ppa_max_points = null !== $submission->max_points_at_grading
-					? $submission->max_points_at_grading
-					: $assignment->max_points;
-				echo esc_html(
-					sprintf(
-						/* translators: %1$s: score, %2$s: max points */
-						__( '%1$s / %2$s', 'pressprimer-assignment' ),
-						PressPrimer_Assignment_Content_Utils::format_points( $submission->score ),
-						PressPrimer_Assignment_Content_Utils::format_points( $ppa_max_points )
-					)
-				);
-				?>
-			</div>
-			<div class="ppa-grade-label">
-				<?php esc_html_e( 'points', 'pressprimer-assignment' ); ?>
-			</div>
+			<?php if ( $ppa_has_result ) : ?>
+				<div class="ppa-grade-label"><?php esc_html_e( 'Result:', 'pressprimer-assignment' ); ?></div>
+				<div class="ppa-grade-score ppa-grade-result"><?php echo esc_html( $ppa_grade ); ?></div>
+				<?php if ( $ppa_result && '' !== $ppa_result['description'] ) : ?>
+					<div class="ppa-grade-description"><?php echo esc_html( $ppa_result['description'] ); ?></div>
+				<?php endif; ?>
+			<?php else : ?>
+				<div class="ppa-grade-score"><?php echo esc_html( $ppa_grade ); ?></div>
+				<div class="ppa-grade-label">
+					<?php esc_html_e( 'points', 'pressprimer-assignment' ); ?>
+				</div>
+			<?php endif; ?>
 
-			<?php if ( null !== $submission->passed ) : ?>
+			<?php if ( ! $ppa_has_result && null !== $submission->passed ) : ?>
 				<div class="ppa-pass-badge <?php echo $submission->passed ? 'ppa-passed' : 'ppa-failed'; ?>">
 					<?php
 					if ( $submission->passed ) {
@@ -320,6 +316,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 						],
 						true
 					);
+
+					$ppa_prev_grade  = PressPrimer_Assignment_Content_Utils::format_grade( $prev, $assignment );
+					$ppa_prev_failed = ! empty( $prev->verdict_key ) ? 'ppa-not-yet' : 'ppa-failed';
 					?>
 					<div class="ppa-submission-card" data-submission-id="<?php echo esc_attr( $prev->id ); ?>">
 						<div class="ppa-submission-card-info">
@@ -337,23 +336,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 							</span>
 						</div>
 						<div class="ppa-submission-card-actions">
-							<?php if ( null !== $prev->score ) : ?>
-								<?php
-								$ppa_prev_max_points = null !== $prev->max_points_at_grading
-									? $prev->max_points_at_grading
-									: $assignment->max_points;
-								?>
-								<span class="ppa-submission-card-points <?php echo esc_attr( $prev->passed ? 'ppa-passed' : 'ppa-failed' ); ?>">
-									<?php
-									echo esc_html(
-										sprintf(
-											/* translators: %1$s: score, %2$s: max points */
-											__( '%1$s / %2$s', 'pressprimer-assignment' ),
-											PressPrimer_Assignment_Content_Utils::format_points( $prev->score ),
-											PressPrimer_Assignment_Content_Utils::format_points( $ppa_prev_max_points )
-										)
-									);
-									?>
+							<?php if ( '' !== $ppa_prev_grade ) : ?>
+								<span class="ppa-submission-card-points <?php echo esc_attr( $prev->passed ? 'ppa-passed' : $ppa_prev_failed ); ?>">
+									<?php echo esc_html( $ppa_prev_grade ); ?>
 								</span>
 							<?php else : ?>
 								<span class="ppa-submission-card-ungraded">

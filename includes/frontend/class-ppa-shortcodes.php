@@ -393,7 +393,12 @@ class PressPrimer_Assignment_Shortcodes {
 			$html .= '</div>';
 		}
 
-		if ( ! empty( $display['show_max_points'] ) && $assignment->max_points > 0 ) {
+		if ( ! empty( $display['show_max_points'] ) && $assignment->is_qualitative() ) {
+			$html .= '<div class="ppa-assignment-meta">';
+			$html .= '<span class="ppa-meta-label">' . esc_html__( 'How this is graded', 'pressprimer-assignment' ) . '</span> ';
+			$html .= '<span class="ppa-meta-value">' . esc_html( implode( ' / ', array_column( $assignment->get_grading_scale(), 'label' ) ) ) . '</span>';
+			$html .= '</div>';
+		} elseif ( ! empty( $display['show_max_points'] ) && $assignment->max_points > 0 ) {
 			$html .= '<div class="ppa-assignment-meta">';
 			$html .= '<span class="ppa-meta-label">' . esc_html__( 'Max Points:', 'pressprimer-assignment' ) . '</span> ';
 			$html .= '<span class="ppa-meta-value">' . esc_html( PressPrimer_Assignment_Content_Utils::format_points( $assignment->max_points ) ) . '</span>';
@@ -465,9 +470,11 @@ class PressPrimer_Assignment_Shortcodes {
 					$html .= '</span>';
 				}
 
-				if ( ! empty( $display['show_score'] ) && null !== $submission->score ) {
+				$grade = PressPrimer_Assignment_Content_Utils::format_grade( $submission, $assignment );
+
+				if ( ! empty( $display['show_score'] ) && '' !== $grade ) {
 					$html .= ' <span class="ppa-submission-score">';
-					$html .= esc_html( PressPrimer_Assignment_Content_Utils::format_points( $submission->score ) );
+					$html .= esc_html( $grade );
 					$html .= '</span>';
 				}
 

@@ -66,9 +66,9 @@ function Edit( props ) {
 					/>
 					<ToggleControl
 						__nextHasNoMarginBottom
-						label={ __( 'Show Score', 'pressprimer-assignment' ) }
+						label={ __( 'Show Grade', 'pressprimer-assignment' ) }
 						help={ __(
-							'Display the score for graded submissions',
+							'Display the grade of returned submissions',
 							'pressprimer-assignment'
 						) }
 						checked={ showScore }
@@ -153,7 +153,7 @@ function Edit( props ) {
 							</strong>
 						</li>
 						<li>
-							{ __( 'Show Score:', 'pressprimer-assignment' ) }{ ' ' }
+							{ __( 'Show Grade:', 'pressprimer-assignment' ) }{ ' ' }
 							<strong>
 								{ showScore
 									? __( 'Yes', 'pressprimer-assignment' )

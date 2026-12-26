@@ -322,6 +322,11 @@
 	border-width: 2px;
 }
 
+.ppa-theme-modern .ppa-grade-not-yet {
+	border-color: var(--ppa-warning);
+	border-width: 2px;
+}
+
 .ppa-theme-modern .ppa-pass-badge.ppa-passed {
 	background: var(--ppa-success);
 }

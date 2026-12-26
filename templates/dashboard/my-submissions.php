@@ -63,13 +63,19 @@ if ( ! defined( 'ABSPATH' ) ) {
 							<th scope="col"><?php esc_html_e( 'Status', 'pressprimer-assignment' ); ?></th>
 						<?php endif; ?>
 						<?php if ( ! empty( $display['show_score'] ) ) : ?>
-							<th scope="col"><?php esc_html_e( 'Score', 'pressprimer-assignment' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'Grade', 'pressprimer-assignment' ); ?></th>
 						<?php endif; ?>
 						<th scope="col"><?php esc_html_e( 'Actions', 'pressprimer-assignment' ); ?></th>
 					</tr>
 				</thead>
 				<tbody>
-					<?php foreach ( $submissions as $item ) : ?>
+					<?php
+					foreach ( $submissions as $item ) :
+						$ppa_grade        = PressPrimer_Assignment_Submission::STATUS_RETURNED === $item->submission->status
+							? PressPrimer_Assignment_Content_Utils::format_grade( $item->submission, $item->assignment )
+							: '';
+						$ppa_failed_class = ! empty( $item->submission->verdict_key ) ? 'ppa-score-not-yet' : 'ppa-score-failed';
+						?>
 						<tr class="ppa-submission-row">
 							<td class="ppa-col-assignment" data-label="<?php esc_attr_e( 'Assignment', 'pressprimer-assignment' ); ?>">
 								<?php echo esc_html( $item->title ); ?>
@@ -107,30 +113,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 							<?php endif; ?>
 
 							<?php if ( ! empty( $display['show_score'] ) ) : ?>
-								<td class="ppa-col-score" data-label="<?php esc_attr_e( 'Score', 'pressprimer-assignment' ); ?>">
-									<?php if ( PressPrimer_Assignment_Submission::STATUS_RETURNED === $item->submission->status && null !== $item->submission->score ) : ?>
-										<?php
-										$ppa_passed_class = $item->submission->passed ? 'ppa-score-passed' : 'ppa-score-failed';
-										// Prefer the grade-time max_points snapshot so a later edit
-										// to the assignment's max_points doesn't shift previously
-										// graded scores. Pre-snapshot rows fall back to live max.
-										if ( null !== $item->submission->max_points_at_grading ) {
-											$ppa_max_points = $item->submission->max_points_at_grading;
-										} else {
-											$ppa_max_points = $item->assignment ? $item->assignment->max_points : 0;
-										}
-										?>
-										<span class="ppa-score-display <?php echo esc_attr( $ppa_passed_class ); ?>">
-											<?php
-											echo esc_html(
-												sprintf(
-													/* translators: %1$s: score, %2$s: max points */
-													__( '%1$s / %2$s', 'pressprimer-assignment' ),
-													PressPrimer_Assignment_Content_Utils::format_points( $item->submission->score ),
-													PressPrimer_Assignment_Content_Utils::format_points( $ppa_max_points )
-												)
-											);
-											?>
+								<td class="ppa-col-score" data-label="<?php esc_attr_e( 'Grade', 'pressprimer-assignment' ); ?>">
+									<?php if ( '' !== $ppa_grade ) : ?>
+										<span class="ppa-score-display <?php echo esc_attr( $item->submission->passed ? 'ppa-score-passed' : $ppa_failed_class ); ?>">
+											<?php echo esc_html( $ppa_grade ); ?>
 										</span>
 									<?php else : ?>
 										<span class="ppa-score-pending">&mdash;</span>

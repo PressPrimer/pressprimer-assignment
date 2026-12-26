@@ -47,6 +47,7 @@ import { STATUS_CONFIG } from '../../grading/status';
 import SubmissionDocuments from '../../grading/SubmissionDocuments';
 import SubmissionLoader from '../../grading/SubmissionLoader';
 import { getErrorMessage } from '../../shared/utils/errorMessage';
+import { formatGrade } from '../../shared/utils/grade';
 import '../../grading/screens.css';
 
 const { Title, Text, Paragraph } = Typography;
@@ -397,7 +398,7 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 								{ __( 'Result', 'pressprimer-assignment' ) }
 							</div>
 							<ResultTag
-								label={ submission.verdict_label || verdictKey }
+								label={ formatGrade( submission ) }
 								passed={ !! submission.passed }
 							/>
 							{ resultDescription && (
@@ -422,7 +423,7 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 							</Text>
 							<Space align="center">
 								<Text style={ { fontSize: 18 } }>
-									{ score } / { effectiveMaxPoints }
+									{ formatGrade( submission ) }
 								</Text>
 								{ percentage !== null && (
 									<Text type="secondary">
