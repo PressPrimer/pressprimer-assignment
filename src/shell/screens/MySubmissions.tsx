@@ -2,7 +2,7 @@
  * My Submissions screen
  *
  * `#/my-submissions/list/{status}/{assignment}/{page}` is the list, with 'all'
- * for no filter, and `#/my-submissions/{id}` a submission.
+ * for no filter, and `#/my-submissions/{id}` a submission. See SubmissionView.
  *
  * @package
  * @since 3.0.0
@@ -21,6 +21,7 @@ import { useApi } from '../api';
 import { NotLoaded, Skeleton, State } from '../components/states';
 import SubmissionList, { getStatusLabel } from '../components/SubmissionList';
 import type { ScreenProps, SubmissionPage, SubmissionStatus } from '../types';
+import SubmissionView from './SubmissionView';
 
 const STATUSES: SubmissionStatus[] = [ 'submitted', 'grading', 'returned' ];
 
@@ -71,30 +72,35 @@ function getPath( { status, assignment, page }: Filters ): string {
 	return `/ppa/v1/my-submissions?${ query }`;
 }
 
-export default function MySubmissions( props: ScreenProps ) {
-	// Prompt 7.3 replaces this with the submission view.
-	if ( readNumber( props.route.subPath[ 0 ] ) ) {
-		return (
-			<State
-				message={ __(
-					'This submission isn’t available.',
-					'pressprimer-assignment'
-				) }
-			>
-				<a
-					className="ppa-button ppa-button-secondary"
-					href="#/my-submissions"
-				>
-					{ __( 'Back to My Submissions', 'pressprimer-assignment' ) }
-				</a>
-			</State>
-		);
-	}
+/** Where "Back to My Submissions" goes: the list as it was last shown. */
+let lastListRoute = 'my-submissions';
 
-	return <List { ...props } />;
+export default function MySubmissions( props: ScreenProps ) {
+	const id = readNumber( props.route.subPath[ 0 ] );
+	const firstId = useRef( id );
+	const hasMoved = useRef( false );
+	hasMoved.current = hasMoved.current || id !== firstId.current;
+
+	// A new one for each submission, so nothing stays from the last.
+	return id ? (
+		<SubmissionView
+			key={ id }
+			{ ...props }
+			id={ id }
+			listRoute={ lastListRoute }
+			moved={ hasMoved.current }
+		/>
+	) : (
+		<List { ...props } moved={ hasMoved.current } />
+	);
 }
 
-function List( { route, navigate, announce }: ScreenProps ) {
+function List( {
+	route,
+	navigate,
+	announce,
+	moved,
+}: ScreenProps & { moved: boolean } ) {
 	const filters = readFilters( route.subPath );
 	const { status, assignment, page } = filters;
 	const { data, failed, loading, retry } = useApi< SubmissionPage >(
@@ -162,8 +168,15 @@ function List( { route, navigate, announce }: ScreenProps ) {
 			);
 		}
 
+		// Back from a submission, whose link had the focus.
+		if ( ! last.current && moved ) {
+			results.current?.focus();
+			announce( __( 'My Submissions', 'pressprimer-assignment' ) );
+		}
+
 		last.current = { status, assignment, page };
-	}, [ data, loading, isStale, status, assignment, page, announce ] );
+		lastListRoute = getRoute( last.current );
+	}, [ data, loading, isStale, status, assignment, page, announce, moved ] );
 
 	if ( failed && ! loading ) {
 		return <NotLoaded onRetry={ retry } />;

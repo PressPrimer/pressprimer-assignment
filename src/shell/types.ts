@@ -141,6 +141,77 @@ export interface SubmissionItem {
 	} | null;
 }
 
+export interface SubmissionFile {
+	id: number;
+	name: string;
+	extension: string;
+	mime_type: string;
+	size: number;
+	size_display: string;
+	/** The addresses have a nonce of their own. */
+	view_url: string;
+	download_url: string;
+}
+
+/** A returned grade, with everything the learner may see. */
+export type SubmissionGrade = NonNullable< SubmissionItem[ 'grade' ] > & {
+	/** What a result means. */
+	description: string;
+	/** HTML. */
+	feedback: string;
+	/** 'ai' when nobody has changed an automatic grade. */
+	graded_by: 'teacher' | 'ai' | null;
+	/** Null when a computer graded it, or the grader's account is gone. */
+	grader_name: string | null;
+	graded_at: string | null;
+	graded_display: string;
+	/** HTML from add-ons, such as a rubric's scores. */
+	after_grade_html: string;
+};
+
+/** From /ppa/v1/my-submissions/{id}. */
+export interface SubmissionDetails extends SubmissionItem {
+	grade: SubmissionGrade | null;
+	student_notes: string;
+	/** 'content' is as written, 'html' to show on a page. */
+	text: { content: string; html: string; word_count: number } | null;
+	files: SubmissionFile[];
+	/** When automated cleanup removed the files. */
+	files_removed: { date: string } | null;
+	/** Whether to offer the document viewers. */
+	show_document: boolean;
+	/** Empty when it isn't known. */
+	assignment_url: string;
+	/** 'remaining' is null without a limit. */
+	resubmit: { allowed: boolean; remaining: number | null };
+	/** Earlier attempts, latest first. */
+	previous: SubmissionItem[];
+}
+
+/** A file with the names the viewers use. */
+export interface ViewerFile extends SubmissionFile {
+	original_filename: string;
+	file_extension: string;
+	file_size: number;
+	formatted_size: string;
+}
+
+/** See ../viewers/DocumentPanel.jsx. */
+export type DocumentPanelComponent = ComponentType< {
+	context: 'learner';
+	surface: 'dashboard';
+	readOnly: boolean;
+	submissionId: number;
+	files: ViewerFile[];
+	textContent: string | null;
+	wordCount: number | null;
+	data: SubmissionDetails;
+	fetchFile: ( file: ViewerFile ) => Promise< Response >;
+	fileUrl: ( file: ViewerFile, options?: { purpose?: string } ) => string;
+	theme: ShellTheme;
+	getPopupContainer: GetPopupContainer;
+} >;
+
 export interface SubmissionPage {
 	items: SubmissionItem[];
 	total: number;
@@ -183,7 +254,15 @@ export interface BootData {
 
 declare global {
 	interface Window {
-		PPA?: { shell?: ShellApi };
+		PPA?: {
+			shell?: ShellApi;
+			/** The page has only load() until it's used. */
+			viewers?: {
+				load: () => Promise< {
+					DocumentPanel: DocumentPanelComponent;
+				} >;
+			};
+		};
 		pressprimerAssignmentShellData?: BootData;
 	}
 }

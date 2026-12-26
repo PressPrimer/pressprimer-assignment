@@ -582,7 +582,10 @@ class PressPrimer_Assignment_REST_My_Submissions {
 		$data['student_notes'] = (string) $submission->student_notes;
 		$data['text']          = $is_text
 			? [
+				// As written: add-ons' notes point at places in it.
 				'content'    => wp_kses_post( $submission->text_content ),
+				// To show on a page.
+				'html'       => trim( wp_kses_post( wpautop( $submission->text_content ) ) ),
 				'word_count' => (int) $submission->word_count,
 			]
 			: null;

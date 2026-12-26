@@ -60,6 +60,7 @@ export function useApi< T >(
 
 	return {
 		data: state.data,
+		error: state.error,
 		failed: !! state.error,
 		loading: state.path !== path,
 		retry,

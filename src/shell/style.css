@@ -442,6 +442,183 @@
 	font-size: var(--ppa-font-size-sm);
 }
 
+/* A submission ----------------------------------------------------------- */
+
+.ppa-shell-app :is(.ppa-shell-back, .ppa-form-hint, .ppa-shell-resubmit p, .ppa-shell-document-closed p) {
+	margin: 0 0 var(--ppa-space-md);
+	font-size: var(--ppa-font-size-sm);
+}
+
+.ppa-shell-app .ppa-shell-section-title:focus {
+	outline: none;
+}
+
+.ppa-shell-app .ppa-shell-section-title bdi {
+	overflow-wrap: anywhere;
+}
+
+.ppa-shell-app .ppa-shell-summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ppa-space-sm) var(--ppa-space-md);
+	margin: var(--ppa-space-sm) 0 var(--ppa-space-lg);
+	padding: 0;
+	list-style: none;
+	font-size: var(--ppa-font-size-sm);
+	color: var(--ppa-text-secondary);
+}
+
+.ppa-shell .ppa-shell-app :is(.ppa-shell-summary, .ppa-file-list) li {
+	margin-block: 0;
+	list-style: none;
+}
+
+/* As in submission.css, which isn't loaded here, but more compact. The theme
+   stylesheet adds the colors. */
+.ppa-shell-app .ppa-grade-display {
+	margin: 0 0 var(--ppa-space-md);
+	padding: var(--ppa-space-lg);
+	border-radius: var(--ppa-radius-lg);
+	box-shadow: none;
+	text-align: center;
+}
+
+.ppa-shell-app .ppa-grade-score {
+	font-size: 2rem;
+	font-weight: 700;
+	line-height: 1.3;
+	color: var(--ppa-text);
+	overflow-wrap: anywhere;
+}
+
+.ppa-shell-app .ppa-grade-description {
+	color: var(--ppa-text-secondary);
+}
+
+.ppa-shell-passed {
+	font-weight: 600;
+}
+
+.ppa-shell-after-grade {
+	margin-bottom: var(--ppa-space-md);
+}
+
+.ppa-shell-app .ppa-feedback {
+	margin: 0 0 var(--ppa-space-md);
+	padding: var(--ppa-space-md);
+	background: var(--ppa-background-gray);
+	border: 1px solid var(--ppa-border-light);
+	border-radius: var(--ppa-radius-lg);
+}
+
+.ppa-shell-app .ppa-feedback-heading {
+	margin: 0 0 var(--ppa-space-sm);
+	padding: 0;
+	font-family: inherit;
+	font-size: var(--ppa-font-size-base);
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--ppa-text);
+	letter-spacing: normal;
+	text-transform: none;
+}
+
+.ppa-shell-app :is(.ppa-feedback-content, .ppa-submitted-text-content) {
+	overflow-x: auto;
+	overflow-wrap: anywhere;
+}
+
+.ppa-shell-app :is(.ppa-feedback-content, .ppa-submitted-text-content) > :first-child {
+	margin-top: 0;
+}
+
+.ppa-shell-app :is(.ppa-feedback-content, .ppa-submitted-text-content) > :last-child {
+	margin-bottom: 0;
+}
+
+.ppa-shell-app .ppa-submitted-text-content {
+	margin-bottom: var(--ppa-space-sm);
+}
+
+.ppa-shell-app :is(.ppa-feedback-content, .ppa-submitted-text-content) img {
+	max-width: 100%;
+	height: auto;
+}
+
+.ppa-shell-notes {
+	white-space: pre-wrap;
+}
+
+.ppa-shell-app .ppa-form-hint {
+	color: var(--ppa-text-secondary);
+}
+
+.ppa-shell-resubmit {
+	margin-bottom: var(--ppa-space-lg);
+}
+
+.ppa-shell-app .ppa-file-list {
+	display: grid;
+	gap: var(--ppa-space-sm);
+	margin: 0 0 var(--ppa-space-md);
+	padding: 0;
+	list-style: none;
+}
+
+.ppa-shell-app .ppa-file-item {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ppa-space-sm) var(--ppa-space-md);
+	padding: var(--ppa-space-sm) var(--ppa-space-md);
+	border: 1px solid var(--ppa-border-light);
+	border-radius: var(--ppa-radius-md);
+	font-size: var(--ppa-font-size-sm);
+}
+
+.ppa-shell-app .ppa-file-icon {
+	flex: none;
+	min-width: 40px;
+	padding: var(--ppa-space-sm) var(--ppa-space-xs);
+	background: var(--ppa-primary-light);
+	border-radius: var(--ppa-radius-md);
+	font-size: var(--ppa-font-size-xs);
+	font-weight: 700;
+	color: var(--ppa-primary);
+	text-align: center;
+	text-transform: uppercase;
+}
+
+.ppa-shell-app .ppa-file-info {
+	flex: 1 1 160px;
+	min-width: 0;
+}
+
+.ppa-shell-app .ppa-file-name {
+	display: block;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.ppa-shell-app .ppa-file-size {
+	color: var(--ppa-text-secondary);
+}
+
+.ppa-shell-app .ppa-file-actions {
+	display: flex;
+	gap: var(--ppa-space-md);
+}
+
+.ppa-shell-document,
+.ppa-shell-document-closed {
+	margin-bottom: var(--ppa-space-md);
+}
+
+.ppa-shell-app .ppa-shell-document:focus {
+	outline: none;
+}
+
 /* Buttons ---------------------------------------------------------------- */
 
 /* .ppa-button's shape lives in submission.css, which isn't loaded here. The
@@ -481,7 +658,7 @@
 	text-decoration: none !important;
 }
 
-.ppa-shell-app :is(.ppa-shell-notice, .ppa-shell-section-actions, .ppa-shell-submissions) a:is(:link, :visited, :hover, :focus) {
+.ppa-shell-app :is(.ppa-shell-notice, .ppa-shell-section-actions, .ppa-shell-submissions, .ppa-shell-back, .ppa-file-actions) a:is(:link, :visited, :hover, :focus) {
 	font-weight: 600;
 	color: var(--ppa-primary-hover);
 }
@@ -964,7 +1141,7 @@
 		width: 100% !important;
 	}
 
-	.ppa-shell-app :is(.ppa-shell-topbar, .ppa-shell-nav, .ppa-shell-tool, .ppa-shell-section-actions, .ppa-shell-filters, .ppa-shell-pages, .ppa-button, .ant-btn) {
+	.ppa-shell-app :is(.ppa-shell-topbar, .ppa-shell-nav, .ppa-shell-tool, .ppa-shell-section-actions, .ppa-shell-filters, .ppa-shell-pages, .ppa-shell-back, .ppa-shell-resubmit, .ppa-file-actions, .ppa-button, .ant-btn) {
 		display: none;
 	}
 
