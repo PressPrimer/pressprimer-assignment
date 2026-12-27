@@ -537,9 +537,8 @@ class PressPrimer_Assignment_REST_Submissions {
 		cache_users( array_filter( array_map( 'absint', wp_list_pluck( $rows, 'grader_id' ) ) ) );
 
 		// Format rows.
-		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
-		$items       = array_map(
-			function ( $row ) use ( $date_format ) {
+		$items = array_map(
+			function ( $row ) {
 				$date_value = ! empty( $row->submitted_at ) ? $row->submitted_at : $row->created_at;
 
 				$graded_by = PressPrimer_Assignment_Submission::resolve_graded_by( $row );
@@ -565,7 +564,7 @@ class PressPrimer_Assignment_REST_Submissions {
 					'submitted_at'          => $row->submitted_at,
 					'graded_at'             => $row->graded_at,
 					'returned_at'           => $row->returned_at,
-					'formatted_date'        => $date_value ? wp_date( $date_format, strtotime( $date_value ) ) : '',
+					'formatted_date'        => $date_value ? wp_date( 'M j, Y g:i A', strtotime( $date_value . ' UTC' ) ) : '', // The format graders see everywhere.
 					'time_ago'              => $date_value
 						? human_time_diff( strtotime( $date_value . ' UTC' ) )
 						: '',
@@ -573,6 +572,7 @@ class PressPrimer_Assignment_REST_Submissions {
 					'student_email'         => $row->student_email ?: '',
 					'is_anonymous'          => ! empty( $row->is_anonymous ),
 					'identity_hidden'       => ! empty( $row->identity_hidden ),
+					'has_override'          => ! empty( $row->has_override ), // From an add-on.
 					'tags'                  => $row->tags,
 					'assignment_title'      => $row->assignment_title ?: '',
 					'max_points'            => (float) $row->max_points,
@@ -584,7 +584,7 @@ class PressPrimer_Assignment_REST_Submissions {
 		);
 
 		// Summary stats (calculated from full result set, not just current page).
-		$stats = $this->get_summary_stats( $assignment_id, $user_id, $conditions );
+		$stats = $this->get_summary_stats( $where_sql, $where_params );
 
 		return rest_ensure_response(
 			[
@@ -1006,48 +1006,35 @@ class PressPrimer_Assignment_REST_Submissions {
 				'grading'   => 0,
 				'graded'    => 0,
 				'returned'  => 0,
+				'pass_rate' => null,
 			],
 		];
 	}
 
 	/**
-	 * Get summary stats for an assignment's submissions
-	 *
-	 * Returns count breakdown by status for the filter header.
+	 * Get summary stats for the submissions in a list, on all of its pages
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Takes the list's conditions, so every filter counts.
 	 *
-	 * @param int   $assignment_id Assignment ID (0 for all).
-	 * @param int   $user_id       The user the counts are for.
-	 * @param array $conditions    More conditions, from the access service's get_list_conditions().
+	 * @param string $where_sql    The list's WHERE clause, with placeholders. Tables: s submissions, a assignments, u users.
+	 * @param array  $where_params Values for the placeholders.
 	 * @return array Total, submitted, grading, graded and returned counts, and pass_rate: the percentage of graded work that passed, or null without any.
 	 */
-	private function get_summary_stats( $assignment_id, $user_id, $conditions ) {
+	private function get_summary_stats( $where_sql, $where_params ) {
 		global $wpdb;
 
 		$table     = $wpdb->prefix . 'ppa_submissions';
 		$asg_table = $wpdb->prefix . 'ppa_assignments';
-		$scope     = PressPrimer_Assignment_Access_Service::submission_scope_sql( $user_id, 's', 'a' );
-
-		// Build WHERE with params array.
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$where  = 'WHERE s.status != %s AND ' . $scope['sql'] . ' AND ' . $conditions['sql'];
-		$params = array_merge( [ 'draft' ], $scope['args'], $conditions['args'] );
-
-		if ( $assignment_id > 0 ) {
-			$where   .= ' AND s.assignment_id = %d';
-			$params[] = $assignment_id;
-		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$rows = $wpdb->get_results(
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Array param count is dynamic.
 			$wpdb->prepare(
-				"SELECT s.status, COUNT(*) AS cnt, SUM(COALESCE(s.passed, 0)) AS passed FROM {$table} s JOIN {$asg_table} a ON s.assignment_id = a.id {$where} GROUP BY s.status", // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-				$params
+				"SELECT s.status, COUNT(*) AS cnt, SUM(COALESCE(s.passed, 0)) AS passed FROM {$table} s LEFT JOIN {$asg_table} a ON s.assignment_id = a.id LEFT JOIN {$wpdb->users} u ON s.user_id = u.ID {$where_sql} GROUP BY s.status", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix, WHERE built with placeholders.
+				$where_params
 			)
 		);
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		$stats  = [
 			'total'     => 0,

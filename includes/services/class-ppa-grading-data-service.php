@@ -228,10 +228,11 @@ class PressPrimer_Assignment_Grading_Data_Service {
 			'identity_hidden' => false,
 		];
 
-		$data['submissionId'] = (int) $submission->id;
-		$data['canDelete']    = PressPrimer_Assignment_Access_Service::can_delete_submission( $submission, $user_id );
-		$data['site']         = PressPrimer_Assignment_Editor_Data_Service::get_site_access( $user_id );
-		$data['touchpoints']  = [];
+		$data['submissionId']      = (int) $submission->id;
+		$data['canEditAssignment'] = PressPrimer_Assignment_Access_Service::can_edit_assignment( (int) $submission->assignment_id, $user_id );
+		$data['canDelete']         = PressPrimer_Assignment_Access_Service::can_delete_submission( $submission, $user_id );
+		$data['site']              = PressPrimer_Assignment_Editor_Data_Service::get_site_access( $user_id );
+		$data['touchpoints']       = [];
 
 		// For Prev and Next. The queue service works for the current user.
 		if ( 'grade' === $view ) {

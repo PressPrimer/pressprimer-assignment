@@ -65,7 +65,8 @@ const noop = () => {};
  */
 const Detail = ( { submissionId, data, onDeleted } ) => {
 	const { surface, nav } = useGradingContext();
-	const { submission, assignment, siblings, canDelete } = data;
+	const { submission, assignment, siblings, canDelete, canEditAssignment } =
+		data;
 	const [ modal, modalHolder ] = Modal.useModal();
 	const [ files, setFiles ] = useState( data.files );
 	const slotHost = useSlotHost(
@@ -73,7 +74,9 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 		noop
 	);
 	const editAssignmentUrl =
-		assignment && nav.editAssignmentUrl?.( assignment.id );
+		assignment &&
+		canEditAssignment &&
+		nav.editAssignmentUrl?.( assignment.id );
 
 	const isShown = useRef( true );
 	useEffect( () => {
