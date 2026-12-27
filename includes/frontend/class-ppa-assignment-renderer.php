@@ -578,7 +578,9 @@ class PressPrimer_Assignment_Assignment_Renderer {
 	 * @return string Rendered HTML.
 	 */
 	public function render_user_submission( $submission, $assignment ) {
-		$files = $submission->get_files();
+		$original   = $submission;
+		$submission = $original->get_learner_view();
+		$files      = $submission->get_files();
 
 		// Format dates.
 		$formatted_submitted_date = '';
@@ -594,7 +596,7 @@ class PressPrimer_Assignment_Assignment_Renderer {
 		$formatted_graded_date = '';
 		// A changed grade has its own date.
 		$graded_at = $submission->get_meta( 'regraded_at', $submission->graded_at );
-		if ( ! empty( $graded_at ) ) {
+		if ( ! empty( $submission->graded_at ) ) {
 			$formatted_graded_date = wp_date(
 				get_option( 'date_format' ) . ' ' . get_option( 'time_format' ),
 				strtotime( $graded_at . ' UTC' )
@@ -610,7 +612,7 @@ class PressPrimer_Assignment_Assignment_Renderer {
 		}
 
 		// Check resubmission.
-		$can_resubmit            = $this->can_user_resubmit( $assignment, $submission->user_id, $submission );
+		$can_resubmit            = $this->can_user_resubmit( $assignment, $submission->user_id, $original );
 		$resubmissions_remaining = 0;
 		$submission_lock         = null;
 
@@ -644,12 +646,12 @@ class PressPrimer_Assignment_Assignment_Renderer {
 
 			foreach ( $all_submissions as $prev ) {
 				if ( $prev->id !== $submission->id ) {
-					$previous_submissions[] = $prev;
+					$previous_submissions[] = $prev->get_learner_view();
 				}
 			}
 		}
 
-		// React-based inline viewer for graded/returned submissions. The
+		// React-based inline viewer for returned submissions. The
 		// bundle is heavy (DocumentPanel + Ant Design + the addon overlays
 		// that hook into it), so it is opt-in via a filter — addons that
 		// actually need an in-page viewer (e.g., the School annotation
@@ -657,14 +659,7 @@ class PressPrimer_Assignment_Assignment_Renderer {
 		// per-submission. Without an addon opting in, the simpler PHP
 		// rendering of file links / text content still ships.
 		$show_react_viewer = false;
-		if ( in_array(
-			$submission->status,
-			array(
-				PressPrimer_Assignment_Submission::STATUS_GRADED,
-				PressPrimer_Assignment_Submission::STATUS_RETURNED,
-			),
-			true
-		) ) {
+		if ( PressPrimer_Assignment_Submission::STATUS_RETURNED === $submission->status ) {
 			$has_renderable = ! empty( $files ) || $submission->is_text_submission();
 			if ( $has_renderable ) {
 				/**
@@ -675,6 +670,7 @@ class PressPrimer_Assignment_Assignment_Renderer {
 				 * free plugin alone never loads the bundle.
 				 *
 				 * @since 2.1.0
+				 * @since 3.0.0 Runs only once the submission is returned.
 				 *
 				 * @param bool                              $show       Default false.
 				 * @param PressPrimer_Assignment_Submission $submission Submission instance.
@@ -1136,8 +1132,9 @@ class PressPrimer_Assignment_Assignment_Renderer {
 		$labels = [
 			'draft'     => __( 'Draft', 'pressprimer-assignment' ),
 			'submitted' => __( 'Submitted - Awaiting Review', 'pressprimer-assignment' ),
-			'grading'   => __( 'Being Reviewed', 'pressprimer-assignment' ),
-			'graded'    => __( 'Graded', 'pressprimer-assignment' ),
+			'grading'   => __( 'Being graded', 'pressprimer-assignment' ),
+			// Not returned yet.
+			'graded'    => __( 'Being graded', 'pressprimer-assignment' ),
 			'returned'  => __( 'Graded & Returned', 'pressprimer-assignment' ),
 		];
 

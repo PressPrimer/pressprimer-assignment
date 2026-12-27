@@ -458,6 +458,7 @@ class PressPrimer_Assignment_Shortcodes {
 			$html .= '<ul class="ppa-submissions-list">';
 
 			foreach ( $submissions as $submission ) {
+				$submission = $submission->get_learner_view();
 				$assignment = $submission->get_assignment();
 				$title      = $assignment ? $assignment->title : __( 'Unknown Assignment', 'pressprimer-assignment' );
 
@@ -466,7 +467,7 @@ class PressPrimer_Assignment_Shortcodes {
 
 				if ( ! empty( $display['show_status'] ) ) {
 					$html .= ' <span class="ppa-submission-status ppa-status-' . esc_attr( $submission->status ) . '">';
-					$html .= esc_html( ucfirst( $submission->status ) );
+					$html .= esc_html( PressPrimer_Assignment_Submission::STATUS_GRADING === $submission->status ? __( 'Being graded', 'pressprimer-assignment' ) : ucfirst( $submission->status ) );
 					$html .= '</span>';
 				}
 

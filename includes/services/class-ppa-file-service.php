@@ -453,19 +453,28 @@ class PressPrimer_Assignment_File_Service {
 	}
 
 	/**
-	 * Serve a file for download
+	 * Files that a browser shows itself, and that are safe to
+	 */
+	const INLINE_MIME_TYPES = [ 'application/pdf', 'text/plain', 'image/jpeg', 'image/png', 'image/gif' ];
+
+	/**
+	 * Serve a file for download, or to view
 	 *
 	 * Checks user permissions, optionally verifies file integrity,
-	 * and streams the file to the browser.
+	 * and streams the file to the browser. Viewing isn't logged as a
+	 * download, nor watermarked.
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 The $context parameter.
 	 *
-	 * @param int  $file_id         File record ID.
-	 * @param bool $verify_integrity Whether to verify file hash before serving.
+	 * @param int    $file_id          File record ID.
+	 * @param bool   $verify_integrity Whether to verify file hash before serving.
+	 * @param string $context          'download' or 'view'.
 	 * @return void|WP_Error Outputs file or returns WP_Error.
 	 */
-	public function serve_file( $file_id, $verify_integrity = false ) {
-		$file_id = absint( $file_id );
+	public function serve_file( $file_id, $verify_integrity = false, $context = 'download' ) {
+		$file_id     = absint( $file_id );
+		$is_download = 'view' !== $context;
 
 		$file = PressPrimer_Assignment_Submission_File::get( $file_id );
 		if ( ! $file ) {
@@ -547,37 +556,39 @@ class PressPrimer_Assignment_File_Service {
 		 * @param PressPrimer_Assignment_Submission_File $file      The file record.
 		 * @param string                                 $context   'download' for a copy that leaves the site, also when it opens in a browser tab. 'view' for the document viewers.
 		 */
-		$serve_path = apply_filters( 'pressprimer_assignment_file_download_path', $full_path, $file, 'download' );
+		$serve_path = apply_filters( 'pressprimer_assignment_file_download_path', $full_path, $file, $is_download ? 'download' : 'view' );
 
 		if ( ! is_string( $serve_path ) || '' === $serve_path || ! is_readable( $serve_path ) ) {
 			$serve_path = $full_path;
 		}
 
-		/**
-		 * Fires when a submission file is downloaded.
-		 *
-		 * @since 2.0.0
-		 *
-		 * @param int    $file_id       The file ID.
-		 * @param int    $submission_id The submission ID.
-		 * @param object $file          The file object.
-		 */
-		do_action( 'pressprimer_assignment_file_downloaded', $file_id, $file->submission_id, $file );
+		if ( $is_download ) {
+			/**
+			 * Fires when a submission file is downloaded.
+			 *
+			 * @since 2.0.0
+			 *
+			 * @param int    $file_id       The file ID.
+			 * @param int    $submission_id The submission ID.
+			 * @param object $file          The file object.
+			 */
+			do_action( 'pressprimer_assignment_file_downloaded', $file_id, $file->submission_id, $file );
 
-		do_action(
-			'pressprimer_assignment_log_event',
-			'file.downloaded',
-			'file',
-			$file_id,
-			[
-				'submission_id' => $file->submission_id,
-				'downloader_id' => get_current_user_id(),
-				'file_name'     => $file->original_filename,
-			]
-		);
+			do_action(
+				'pressprimer_assignment_log_event',
+				'file.downloaded',
+				'file',
+				$file_id,
+				[
+					'submission_id' => $file->submission_id,
+					'downloader_id' => get_current_user_id(),
+					'file_name'     => $file->original_filename,
+				]
+			);
+		}
 
 		// Set headers and output file.
-		$this->send_file_headers( $file, $serve_path );
+		$this->send_file_headers( $file, $serve_path, ! $is_download && in_array( $file->mime_type, self::INLINE_MIME_TYPES, true ) ? 'inline' : 'attachment' );
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- Serving file for download.
 		readfile( $serve_path );
@@ -857,10 +868,11 @@ class PressPrimer_Assignment_File_Service {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param PressPrimer_Assignment_Submission_File $file       File instance.
-	 * @param string                                 $serve_path Absolute path of the file being served.
+	 * @param PressPrimer_Assignment_Submission_File $file        File instance.
+	 * @param string                                 $serve_path  Absolute path of the file being served.
+	 * @param string                                 $disposition 'attachment' or 'inline'.
 	 */
-	private function send_file_headers( $file, $serve_path ) {
+	private function send_file_headers( $file, $serve_path, $disposition ) {
 		// Prevent caching of downloaded files.
 		nocache_headers();
 
@@ -897,7 +909,7 @@ class PressPrimer_Assignment_File_Service {
 		$content_length = file_exists( $serve_path ) ? filesize( $serve_path ) : $file->file_size;
 
 		header( 'Content-Type: ' . $file->mime_type );
-		header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
+		header( 'Content-Disposition: ' . $disposition . '; filename="' . $filename . '"' );
 		header( 'Content-Length: ' . $content_length );
 		header( 'Content-Transfer-Encoding: binary' );
 		header( 'X-Content-Type-Options: nosniff' );

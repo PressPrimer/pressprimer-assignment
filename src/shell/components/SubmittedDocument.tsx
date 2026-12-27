@@ -37,8 +37,14 @@ async function fetchFile( file: ViewerFile ): Promise< Response > {
 	return response;
 }
 
-const getFileUrl = ( file: ViewerFile, options?: { purpose?: string } ) =>
-	options?.purpose === 'download' ? file.download_url : file.view_url;
+// "Open in new tab" shows the file, so it isn't a download.
+const getFileUrl = (
+	file: ViewerFile,
+	options?: { purpose?: string; disposition?: string }
+) =>
+	options?.purpose === 'download' && options.disposition !== 'inline'
+		? file.download_url
+		: file.view_url;
 
 interface SubmittedDocumentProps
 	extends Pick< ScreenProps, 'theme' | 'getPopupContainer' > {

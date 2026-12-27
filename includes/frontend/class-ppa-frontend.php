@@ -121,7 +121,7 @@ class PressPrimer_Assignment_Frontend {
 	}
 
 	/**
-	 * Enqueue the React submission viewer for a returned/graded submission
+	 * Enqueue the React submission viewer for a returned submission
 	 *
 	 * Loads the document viewers and localises file + text-content data, so
 	 * frontend-submission-viewer.js can mount a read-only DocumentPanel
@@ -170,7 +170,9 @@ class PressPrimer_Assignment_Frontend {
 				'formatted_size'       => size_format( $file->file_size ),
 				'file_extension'       => $file->file_extension,
 				'mime_type'            => $file->mime_type,
+				// To show the file, whatever the name says: School 2.x fetches it.
 				'download_url'         => self::get_file_url( $file->id, 'view' ),
+				'save_url'             => self::get_file_url( $file->id, 'download' ),
 				'extraction_method'    => $file->extraction_method,
 				'extraction_quality'   => null !== $file->extraction_quality ? (int) $file->extraction_quality : null,
 				'extraction_error'     => $file->extraction_error,
@@ -668,7 +670,7 @@ class PressPrimer_Assignment_Frontend {
 		}
 
 		$file_service = new PressPrimer_Assignment_File_Service();
-		$result       = $file_service->serve_file( $file_id );
+		$result       = $file_service->serve_file( $file_id, false, $action );
 
 		// serve_file exits on success, so if we get here there was an error.
 		if ( is_wp_error( $result ) ) {
@@ -682,9 +684,9 @@ class PressPrimer_Assignment_Frontend {
 	}
 
 	/**
-	 * Generate a file download URL
+	 * Generate a file URL
 	 *
-	 * Creates a nonced URL for downloading a submission file.
+	 * Creates a nonced URL for downloading or viewing a submission file.
 	 *
 	 * @since 1.0.0
 	 *

@@ -954,48 +954,64 @@ Your assignment "{assignment_title}" has been graded.
 	}
 
 	/**
-	 * Get URL for student to view their submission
-	 *
-	 * Tries to find a page with the [pressprimer_assignment_my_submissions] shortcode.
-	 * Falls back to the home URL.
+	 * Get the address where a student sees their submission
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Public. Accepts an ID, and prefers the front-end dashboard.
 	 *
-	 * @param PressPrimer_Assignment_Submission $submission Submission object.
-	 * @return string URL.
+	 * @param PressPrimer_Assignment_Submission|int $submission Submission, or its ID.
+	 * @return string URL: the submission on the dashboard, the My Submissions page, or the home page.
 	 */
-	private static function get_submission_view_url( $submission ) {
-		// Try the configured My Submissions page from plugin settings.
-		$settings = get_option( PressPrimer_Assignment_Admin_Settings::OPTION_NAME, [] );
-		$page_id  = ! empty( $settings['my_submissions_page_id'] )
-			? absint( $settings['my_submissions_page_id'] )
-			: 0;
+	public static function get_submission_view_url( $submission ) {
+		$submission_id = is_object( $submission ) ? (int) $submission->id : absint( $submission );
+		$url           = $submission_id ? pressprimer_assignment_get_dashboard_url( 'my-submissions/' . $submission_id ) : '';
 
-		if ( $page_id ) {
-			$url = get_permalink( $page_id );
-			if ( $url ) {
-				return $url;
-			}
+		if ( ! $url ) {
+			$url = self::get_my_submissions_page_url();
 		}
 
-		// Fallback: find any page containing the shortcode.
+		/**
+		 * Filters the address where a student sees their submission.
+		 *
+		 * The emails about a submission and its grade link to it.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param string $url           URL.
+		 * @param int    $submission_id Submission ID.
+		 */
+		return (string) apply_filters( 'pressprimer_assignment_submission_view_url', $url ? $url : home_url(), $submission_id );
+	}
+
+	/**
+	 * Get the address of the site's My Submissions page
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string URL of the page from the settings, or of any with the shortcode or block. '' without one.
+	 */
+	private static function get_my_submissions_page_url() {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$found_page_id = $wpdb->get_var(
-			"SELECT ID FROM {$wpdb->posts}
-			 WHERE post_content LIKE '%[pressprimer_assignment_my_submissions%'
-			 AND post_status = 'publish'
-			 AND post_type IN ('page', 'post')
-			 LIMIT 1"
-		);
+		$settings = get_option( PressPrimer_Assignment_Admin_Settings::OPTION_NAME, [] );
+		$page_id  = ! empty( $settings['my_submissions_page_id'] ) ? absint( $settings['my_submissions_page_id'] ) : 0;
 
-		if ( $found_page_id ) {
-			return get_permalink( $found_page_id );
+		if ( ! $page_id || 'publish' !== get_post_status( $page_id ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$page_id = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT ID FROM {$wpdb->posts}
+					WHERE post_status = 'publish' AND post_type IN ( 'page', 'post' )
+					AND ( post_content LIKE %s OR post_content LIKE %s )
+					ORDER BY ID ASC
+					LIMIT 1",
+					'%' . $wpdb->esc_like( '[pressprimer_assignment_my_submissions' ) . '%',
+					'%' . $wpdb->esc_like( '<!-- wp:pressprimer-assignment/my-submissions ' ) . '%'
+				)
+			);
 		}
 
-		// Final fallback.
-		return home_url();
+		return $page_id ? (string) get_permalink( $page_id ) : '';
 	}
 
 	// =========================================================================

@@ -669,6 +669,42 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 	}
 
 	/**
+	 * Get the status as the learner may see it
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return string Status. Graded work is 'grading' until it's returned.
+	 */
+	public function get_learner_status() {
+		return self::STATUS_GRADED === $this->status ? self::STATUS_GRADING : $this->status;
+	}
+
+	/**
+	 * Get the submission as the learner may see it
+	 *
+	 * For templates, which a theme can replace with its own: nothing of a grade
+	 * is in it until the work is returned. Never save it.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return PressPrimer_Assignment_Submission This submission when it's returned, otherwise a copy without a grade.
+	 */
+	public function get_learner_view() {
+		if ( self::STATUS_RETURNED === $this->status ) {
+			return $this;
+		}
+
+		$view         = clone $this;
+		$view->status = $this->get_learner_status();
+
+		foreach ( [ 'score', 'passed', 'feedback', 'verdict_key', 'verdict_label', 'grader_id', 'graded_by', 'graded_at' ] as $field ) {
+			$view->$field = null;
+		}
+
+		return $view;
+	}
+
+	/**
 	 * Get who gave the grade
 	 *
 	 * @since 3.0.0

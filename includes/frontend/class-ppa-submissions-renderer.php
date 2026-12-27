@@ -83,7 +83,7 @@ class PressPrimer_Assignment_Submissions_Renderer {
 			}
 
 			$items[] = (object) [
-				'submission'        => $submission,
+				'submission'        => $submission->get_learner_view(),
 				'assignment'        => $assignment,
 				'title'             => $title,
 				'submission_number' => (int) $submission->submission_number,
@@ -233,8 +233,9 @@ class PressPrimer_Assignment_Submissions_Renderer {
 		$labels = [
 			'draft'     => __( 'Draft', 'pressprimer-assignment' ),
 			'submitted' => __( 'Submitted', 'pressprimer-assignment' ),
-			'grading'   => __( 'Being Reviewed', 'pressprimer-assignment' ),
-			'graded'    => __( 'Graded', 'pressprimer-assignment' ),
+			'grading'   => __( 'Being graded', 'pressprimer-assignment' ),
+			// Not returned yet.
+			'graded'    => __( 'Being graded', 'pressprimer-assignment' ),
 			'returned'  => __( 'Graded & Returned', 'pressprimer-assignment' ),
 		];
 

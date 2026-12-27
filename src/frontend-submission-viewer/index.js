@@ -39,7 +39,9 @@ document.addEventListener( 'DOMContentLoaded', () => {
 		<DocumentPanel
 			fetchFile={ fetchFile }
 			// The page's own addresses, with a nonce of their own.
-			fileUrl={ ( file ) => file.download_url }
+			fileUrl={ ( file, { disposition } = {} ) =>
+				'inline' === disposition ? file.download_url : file.save_url
+			}
 			files={ data.files }
 			textContent={ data.textContent }
 			wordCount={ data.wordCount }

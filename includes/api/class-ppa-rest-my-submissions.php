@@ -508,20 +508,6 @@ class PressPrimer_Assignment_REST_My_Submissions {
 	}
 
 	/**
-	 * Get a submission's status as the learner may see it
-	 *
-	 * @since 3.0.0
-	 *
-	 * @param PressPrimer_Assignment_Submission $submission Submission.
-	 * @return string 'submitted', 'grading' or 'returned'. Graded work is 'grading' until it's returned.
-	 */
-	private function get_status( $submission ) {
-		return PressPrimer_Assignment_Submission::STATUS_GRADED === $submission->status
-			? PressPrimer_Assignment_Submission::STATUS_GRADING
-			: $submission->status;
-	}
-
-	/**
 	 * Get a submission as a list shows it
 	 *
 	 * @since 3.0.0
@@ -537,7 +523,7 @@ class PressPrimer_Assignment_REST_My_Submissions {
 			'assignment_id'     => (int) $submission->assignment_id,
 			'assignment_title'  => $assignment ? $assignment->title : '',
 			'submission_number' => (int) $submission->submission_number,
-			'status'            => $this->get_status( $submission ),
+			'status'            => $submission->get_learner_status(),
 			'submitted_at'      => $submission->submitted_at,
 			'submitted_display' => $this->format_date( $submission->submitted_at ),
 			'is_late'           => $assignment && PressPrimer_Assignment_Submission_Rows::is_late( $submission, $assignment ),

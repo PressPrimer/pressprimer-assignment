@@ -19,7 +19,7 @@
  * @var int                                         $resubmissions_remaining  Number of resubmissions left.
  * @var array|null                                  $submission_lock          Lock shown in place of the resubmit section, or null.
  * @var array                                       $previous_submissions     Previous submissions array.
- * @var bool                                        $show_react_viewer        Whether the inline React viewer is mounted (graded/returned only).
+ * @var bool                                        $show_react_viewer        Whether the inline React viewer is mounted (returned only).
  * @var PressPrimer_Assignment_Assignment_Renderer  $this                     Renderer instance.
  *
  * @package PressPrimer_Assignment
@@ -325,16 +325,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 						);
 					}
 
-					$prev_is_graded = in_array(
-						$prev->status,
-						[
-							PressPrimer_Assignment_Submission::STATUS_GRADED,
-							PressPrimer_Assignment_Submission::STATUS_RETURNED,
-						],
-						true
-					);
+					// Graded work says 'grading' until it's returned, without its grade.
+					$ppa_prev_returned = PressPrimer_Assignment_Submission::STATUS_RETURNED === $prev->status;
+					$ppa_prev_grading  = PressPrimer_Assignment_Submission::STATUS_GRADING === $prev->status;
 
-					$ppa_prev_grade  = PressPrimer_Assignment_Content_Utils::format_grade( $prev, $assignment );
+					$ppa_prev_grade  = $ppa_prev_returned ? PressPrimer_Assignment_Content_Utils::format_grade( $prev, $assignment ) : '';
 					$ppa_prev_failed = ! empty( $prev->verdict_key ) ? 'ppa-not-yet' : 'ppa-failed';
 					?>
 					<div class="ppa-submission-card" data-submission-id="<?php echo esc_attr( $prev->id ); ?>">
@@ -359,10 +354,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 								</span>
 							<?php else : ?>
 								<span class="ppa-submission-card-ungraded">
-									<?php esc_html_e( 'Not graded', 'pressprimer-assignment' ); ?>
+									<?php echo $ppa_prev_grading ? esc_html__( 'Being graded', 'pressprimer-assignment' ) : esc_html__( 'Not graded', 'pressprimer-assignment' ); ?>
 								</span>
 							<?php endif; ?>
-							<?php if ( $prev_is_graded ) : ?>
+							<?php if ( $ppa_prev_returned || $ppa_prev_grading ) : ?>
 								<a href="<?php echo esc_url( add_query_arg( 'pressprimer_assignment_submission', absint( $prev->id ), get_permalink() ) ); ?>"
 									class="ppa-view-submission"
 									aria-label="
@@ -385,7 +380,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 								</button>
 							<?php endif; ?>
 						</div>
-						<?php if ( $prev_is_graded && ! empty( $prev->feedback ) ) : ?>
+						<?php if ( $ppa_prev_returned && ! empty( $prev->feedback ) ) : ?>
 							<div class="ppa-submission-card-feedback">
 								<span class="ppa-submission-card-feedback-label"><?php esc_html_e( 'Feedback:', 'pressprimer-assignment' ); ?></span>
 								<div class="ppa-submission-card-feedback-text">
