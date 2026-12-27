@@ -306,7 +306,7 @@ class PressPrimer_Assignment_Admin {
 	 *
 	 * Plugin updates never fire activation, so the stored version
 	 * option goes stale until this check runs. When an UPDATE crosses
-	 * into 2.2.0 the What's New marker is set; fresh installs never
+	 * a major line the What's New marker is set; fresh installs never
 	 * qualify (activation writes the current version before this ever
 	 * sees a mismatch). The reactivation-style update path is covered
 	 * by the same check in the activator.
@@ -570,45 +570,9 @@ class PressPrimer_Assignment_Admin {
 		$whats_new_visible = $optin_available
 			&& PressPrimer_Assignment_Email_Optin_Service::whats_new_visible( $user_id );
 
-		/**
-		 * Filters the What's New panel sections.
-		 *
-		 * Major releases ship the free plugin and the addons together;
-		 * each addon appends its own section here so the whole wave
-		 * shows in one panel. Each section: [ 'title' => plugin name,
-		 * 'items' => string[] ]. Plain text only — everything renders
-		 * escaped.
-		 *
-		 * @since 2.2.0
-		 *
-		 * @param array<int, array{title: string, items: string[]}> $sections Release note sections.
-		 */
-		$whats_new_sections = apply_filters(
-			'pressprimer_assignment_whats_new_sections',
-			[
-				[
-					'title' => __( 'PressPrimer Assignment', 'pressprimer-assignment' ),
-					'items' => [
-						__( 'PowerPoint (.pptx) submissions — students can submit decks, and you can preview them as slides right in the grading view.', 'pressprimer-assignment' ),
-						__( 'Due dates with a late policy — accept late work, deduct a percentage for a set number of days, or reject it, with an optional submission cutoff.', 'pressprimer-assignment' ),
-						__( 'A new guided setup tour that walks you through building and publishing a real assignment.', 'pressprimer-assignment' ),
-					],
-				],
-			]
-		);
-
-		// Sanitize the (filterable) sections element by element.
-		$sanitized_sections = [];
-		foreach ( (array) $whats_new_sections as $section ) {
-			if ( ! is_array( $section ) || empty( $section['items'] ) ) {
-				continue;
-			}
-
-			$sanitized_sections[] = [
-				'title' => isset( $section['title'] ) ? sanitize_text_field( $section['title'] ) : '',
-				'items' => array_values( array_map( 'sanitize_text_field', (array) $section['items'] ) ),
-			];
-		}
+		$whats_new_version = $optin_available
+			? PressPrimer_Assignment_Email_Optin_Service::get_whats_new_version()
+			: '';
 
 		wp_localize_script(
 			'ppa-dashboard',
@@ -635,10 +599,17 @@ class PressPrimer_Assignment_Admin {
 				// opt-in state; the ask inside resolves its own eligibility.
 				'whatsNew'      => [
 					'show'        => $whats_new_visible,
-					'version'     => $optin_available
-						? PressPrimer_Assignment_Email_Optin_Service::get_whats_new_version()
-						: '',
-					'sections'    => $sanitized_sections,
+					'version'     => $whats_new_version,
+					'sections'    => $whats_new_visible
+						? PressPrimer_Assignment_Email_Optin_Service::get_whats_new_sections( $whats_new_version )
+						: [],
+					// Updated sites have no dashboard page yet, so the panel offers one.
+					'dashboard'   => [
+						'offer'       => '' === pressprimer_assignment_get_dashboard_url()
+							&& current_user_can( PressPrimer_Assignment_Capabilities::PPA_CAP_MANAGE_SETTINGS ),
+						'canCreate'   => current_user_can( 'publish_pages' ),
+						'settingsUrl' => admin_url( 'admin.php?page=pressprimer-assignment-settings&tab=general' ),
+					],
 					'blogUrl'     => class_exists( 'PressPrimer_Assignment_Upgrade_Page' )
 						? PressPrimer_Assignment_Upgrade_Page::utm_url(
 							'https://pressprimer.com/blog/',

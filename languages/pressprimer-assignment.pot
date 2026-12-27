@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-27T14:07:30+00:00\n"
+"POT-Creation-Date: 2026-12-27T14:40:59+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: pressprimer-assignment\n"
@@ -17,7 +17,6 @@ msgstr ""
 #. Plugin Name of the plugin
 #: pressprimer-assignment.php
 #: includes/admin/class-ppa-admin.php:534
-#: includes/admin/class-ppa-admin.php:590
 #: includes/admin/class-ppa-onboarding.php:460
 #: includes/blocks/class-ppa-blocks.php:63
 #: includes/blocks/class-ppa-blocks.php:103
@@ -27,6 +26,7 @@ msgstr ""
 #: includes/integrations/class-ppa-lifterlms.php:131
 #: includes/integrations/class-ppa-tutorlms.php:148
 #: includes/integrations/class-ppa-tutorlms.php:571
+#: includes/services/class-ppa-email-optin-service.php:560
 #: assets/js/learndash-editor.js:311
 #: assets/js/tutorlms-editor.js:324
 #: build/dashboard.js:5
@@ -157,8 +157,8 @@ msgstr ""
 #: includes/admin/class-ppa-admin-reports.php:47
 #: includes/admin/class-ppa-admin-settings.php:65
 #: includes/admin/class-ppa-admin-submissions.php:227
-#: includes/admin/class-ppa-admin.php:740
-#: includes/admin/class-ppa-admin.php:812
+#: includes/admin/class-ppa-admin.php:711
+#: includes/admin/class-ppa-admin.php:783
 #: includes/admin/class-ppa-upgrade-page.php:199
 msgid "You do not have permission to access this page."
 msgstr ""
@@ -372,8 +372,8 @@ msgstr ""
 #: includes/admin/class-ppa-admin-categories.php:90
 #: includes/admin/class-ppa-admin-reports.php:48
 #: includes/admin/class-ppa-admin-settings.php:66
-#: includes/admin/class-ppa-admin.php:741
-#: includes/admin/class-ppa-admin.php:813
+#: includes/admin/class-ppa-admin.php:712
+#: includes/admin/class-ppa-admin.php:784
 #: includes/admin/class-ppa-upgrade-page.php:200
 msgid "Permission Denied"
 msgstr ""
@@ -972,18 +972,6 @@ msgstr ""
 #: includes/admin/class-ppa-admin.php:564
 #, php-format
 msgid "Welcome to %s! Here's an overview of recent assignment activity."
-msgstr ""
-
-#: includes/admin/class-ppa-admin.php:592
-msgid "PowerPoint (.pptx) submissions — students can submit decks, and you can preview them as slides right in the grading view."
-msgstr ""
-
-#: includes/admin/class-ppa-admin.php:593
-msgid "Due dates with a late policy — accept late work, deduct a percentage for a set number of days, or reject it, with an optional submission cutoff."
-msgstr ""
-
-#: includes/admin/class-ppa-admin.php:594
-msgid "A new guided setup tour that walks you through building and publishing a real assignment."
 msgstr ""
 
 #: includes/admin/class-ppa-onboarding.php:541
@@ -3000,6 +2988,38 @@ msgstr ""
 
 #: includes/services/class-ppa-editor-data-service.php:77
 msgid "You can’t edit this assignment."
+msgstr ""
+
+#: includes/services/class-ppa-email-optin-service.php:615
+msgid "A dashboard for learners: Home and My Submissions on a page of your site. Grade emails open the submission there."
+msgstr ""
+
+#: includes/services/class-ppa-email-optin-service.php:616
+msgid "Grade without points: use Competent and Not Yet Competent, or a result scale of your own."
+msgstr ""
+
+#: includes/services/class-ppa-email-optin-service.php:617
+msgid "Lesson locks that hold: when a LearnDash lesson has topics, learners finish them before they submit, wherever the assignment appears."
+msgstr ""
+
+#: includes/services/class-ppa-email-optin-service.php:618
+msgid "Safer saves: editing an assignment changes only what you changed."
+msgstr ""
+
+#: includes/services/class-ppa-email-optin-service.php:619
+msgid "Tested with PHP 8.5."
+msgstr ""
+
+#: includes/services/class-ppa-email-optin-service.php:625
+msgid "PowerPoint (.pptx) submissions — students can submit decks, and you can preview them as slides right in the grading view."
+msgstr ""
+
+#: includes/services/class-ppa-email-optin-service.php:626
+msgid "Due dates with a late policy — accept late work, deduct a percentage for a set number of days, or reject it, with an optional submission cutoff."
+msgstr ""
+
+#: includes/services/class-ppa-email-optin-service.php:627
+msgid "A new guided setup tour that walks you through building and publishing a real assignment."
 msgstr ""
 
 #: includes/services/class-ppa-email-service.php:90
@@ -5158,6 +5178,37 @@ msgstr ""
 msgid "Dismiss"
 msgstr ""
 
+#: build/dashboard.js:4
+msgid "Your dashboard page is ready."
+msgstr ""
+
+#: build/dashboard.js:4
+msgid "Your site already has a dashboard page."
+msgstr ""
+
+#: build/dashboard.js:4
+#: build/settings-panel.js:4
+msgid "View page"
+msgstr ""
+
+#: build/dashboard.js:4
+#: build/settings-panel.js:4
+msgid "Edit page"
+msgstr ""
+
+#: build/dashboard.js:4
+#: build/settings-panel.js:4
+msgid "Could not create the dashboard page."
+msgstr ""
+
+#: build/dashboard.js:4
+msgid "Create your dashboard page"
+msgstr ""
+
+#: build/dashboard.js:4
+msgid "Set up the dashboard in Settings"
+msgstr ""
+
 #. translators: 1: plugin name, 2: major version line (e.g. 2.2)
 #: build/dashboard.js:5
 #, js-format
@@ -6437,19 +6488,7 @@ msgid "Your site already has a dashboard page, so it was selected."
 msgstr ""
 
 #: build/settings-panel.js:4
-msgid "Could not create the dashboard page."
-msgstr ""
-
-#: build/settings-panel.js:4
 msgid "Create page for me"
-msgstr ""
-
-#: build/settings-panel.js:4
-msgid "View page"
-msgstr ""
-
-#: build/settings-panel.js:4
-msgid "Edit page"
 msgstr ""
 
 #: build/settings-panel.js:4

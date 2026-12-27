@@ -18,12 +18,13 @@ import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { CloseOutlined, StarOutlined } from '@ant-design/icons';
 import EmailOptinAsk from '../../shared/components/EmailOptinAsk';
+import DashboardPageOffer from './DashboardPageOffer';
 
 /**
  * What's New Panel Component
  *
  * @param {Object} props            Component props.
- * @param {Object} props.whatsNew   Server-resolved panel data (show, version, sections, blogUrl, askEligible).
+ * @param {Object} props.whatsNew   Server-resolved panel data (show, version, sections, dashboard, blogUrl, askEligible).
  * @param {Object} props.optin      Server-resolved opt-in data (privacyUrl).
  * @param {string} props.pluginName Plugin display name (white-label aware).
  * @return {JSX.Element|null} Rendered component.
@@ -99,6 +100,8 @@ const WhatsNewPanel = ( { whatsNew = {}, optin = {}, pluginName } ) => {
 					</ul>
 				</div>
 			) ) }
+
+			<DashboardPageOffer { ...whatsNew.dashboard } />
 
 			{ whatsNew.blogUrl && (
 				<p className="ppa-whats-new__read-more">

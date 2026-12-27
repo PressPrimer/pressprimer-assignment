@@ -247,6 +247,26 @@
 	margin-bottom: 4px;
 }
 
+.ppa-whats-new__dashboard {
+	margin: 0 0 12px;
+	font-size: 13px;
+}
+
+.ppa-whats-new__dashboard p {
+	margin: 0;
+	font-size: 13px;
+}
+
+.ppa-whats-new__dashboard a {
+	margin-inline-end: 8px;
+	color: #0f766e;
+	font-weight: 600;
+}
+
+.ppa-whats-new__dashboard .ant-alert {
+	margin-top: 8px;
+}
+
 .ppa-whats-new__read-more {
 	margin: 0 0 16px;
 	font-size: 13px;

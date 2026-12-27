@@ -515,6 +515,7 @@ class PressPrimer_Assignment_Email_Optin_Service {
 	 * eligibility separately.
 	 *
 	 * @since 2.2.0
+	 * @since 3.0.0 Hidden when the wave has no release notes.
 	 *
 	 * @param int $user_id User ID.
 	 * @return bool True when the panel should render.
@@ -532,7 +533,102 @@ class PressPrimer_Assignment_Email_Optin_Service {
 			return false;
 		}
 
-		return get_user_meta( $user_id, self::META_WHATS_NEW_SEEN, true ) !== $pending;
+		if ( get_user_meta( $user_id, self::META_WHATS_NEW_SEEN, true ) === $pending ) {
+			return false;
+		}
+
+		// Without notes there's no panel, so the other email asks needn't wait for it.
+		return [] !== self::get_whats_new_sections( $pending );
+	}
+
+	/**
+	 * Get a wave's release notes
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $wave Major line, e.g. "3.0".
+	 * @return array<int, array{title: string, items: string[]}> Sections as plain text. Empty when the wave has none.
+	 */
+	public static function get_whats_new_sections( $wave ) {
+		$wave     = (string) $wave;
+		$sections = [];
+		$items    = self::get_builtin_whats_new_items( $wave );
+
+		if ( $items ) {
+			$sections[] = [
+				/** This filter is documented in includes/admin/class-ppa-admin.php */
+				'title' => apply_filters( 'pressprimer_assignment_plugin_name', __( 'PressPrimer Assignment', 'pressprimer-assignment' ) ),
+				'items' => $items,
+			];
+		}
+
+		/**
+		 * Filters the What's New panel sections.
+		 *
+		 * Major releases ship the free plugin and the addons together;
+		 * each addon appends its own section here so the whole wave
+		 * shows in one panel. Check $wave first, so a section never
+		 * shows after a later update. Each section: [ 'title' => plugin
+		 * name, 'items' => string[] ]. Plain text only — everything
+		 * renders escaped.
+		 *
+		 * @since 2.2.0
+		 * @since 3.0.0 Added the $wave parameter.
+		 *
+		 * @param array<int, array{title: string, items: string[]}> $sections Release note sections.
+		 * @param string                                            $wave     Major line the notes are for, e.g. "3.0".
+		 */
+		$sections = apply_filters( 'pressprimer_assignment_whats_new_sections', $sections, $wave );
+
+		$sanitized = [];
+
+		foreach ( is_array( $sections ) ? $sections : [] as $section ) {
+			if ( ! is_array( $section ) || empty( $section['items'] ) ) {
+				continue;
+			}
+
+			$items = array_values( array_filter( array_map( 'sanitize_text_field', (array) $section['items'] ), 'strlen' ) );
+
+			if ( $items ) {
+				$sanitized[] = [
+					'title' => isset( $section['title'] ) ? sanitize_text_field( $section['title'] ) : '',
+					'items' => $items,
+				];
+			}
+		}
+
+		return $sanitized;
+	}
+
+	/**
+	 * Get this plugin's own release notes for a wave
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $wave Major line.
+	 * @return string[] Notes, or none.
+	 */
+	private static function get_builtin_whats_new_items( $wave ) {
+		// Compared strictly: a switch would take '3.10' for '3.1'.
+		if ( '3.0' === $wave ) {
+			return [
+				__( 'A dashboard for learners: Home and My Submissions on a page of your site. Grade emails open the submission there.', 'pressprimer-assignment' ),
+				__( 'Grade without points: use Competent and Not Yet Competent, or a result scale of your own.', 'pressprimer-assignment' ),
+				__( 'Lesson locks that hold: when a LearnDash lesson has topics, learners finish them before they submit, wherever the assignment appears.', 'pressprimer-assignment' ),
+				__( 'Safer saves: editing an assignment changes only what you changed.', 'pressprimer-assignment' ),
+				__( 'Tested with PHP 8.5.', 'pressprimer-assignment' ),
+			];
+		}
+
+		if ( '2.2' === $wave ) {
+			return [
+				__( 'PowerPoint (.pptx) submissions — students can submit decks, and you can preview them as slides right in the grading view.', 'pressprimer-assignment' ),
+				__( 'Due dates with a late policy — accept late work, deduct a percentage for a set number of days, or reject it, with an optional submission cutoff.', 'pressprimer-assignment' ),
+				__( 'A new guided setup tour that walks you through building and publishing a real assignment.', 'pressprimer-assignment' ),
+			];
+		}
+
+		return [];
 	}
 
 	/**
