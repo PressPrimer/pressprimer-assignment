@@ -538,3 +538,9 @@
 		width: 100%;
 	}
 }
+
+/* An arrow outside the translated text. */
+[dir="rtl"] .ppa-reports-back-link .anticon {
+	display: inline-block;
+	transform: scaleX(-1);
+}

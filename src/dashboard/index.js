@@ -6,6 +6,7 @@
  */
 
 import { render } from '@wordpress/element';
+import PageDirection from '../shared/components/PageDirection';
 import Dashboard from './components/Dashboard';
 import './style.css';
 
@@ -16,6 +17,11 @@ document.addEventListener( 'DOMContentLoaded', () => {
 	if ( root ) {
 		const dashboardData = window.pressprimerAssignmentDashboardData || {};
 
-		render( <Dashboard initialData={ dashboardData } />, root );
+		render(
+			<PageDirection>
+				<Dashboard initialData={ dashboardData } />
+			</PageDirection>,
+			root
+		);
 	}
 } );

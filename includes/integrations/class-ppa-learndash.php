@@ -581,6 +581,7 @@ class PressPrimer_Assignment_LearnDash {
 			PRESSPRIMER_ASSIGNMENT_VERSION,
 			true
 		);
+		wp_set_script_translations( 'ppa-learndash-editor', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
 		wp_localize_script(
 			'ppa-learndash-editor',

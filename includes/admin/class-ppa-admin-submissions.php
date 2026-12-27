@@ -309,17 +309,6 @@ class PressPrimer_Assignment_Admin_Submissions {
 	 * @param array $data Screen data.
 	 */
 	private function enqueue_submission_detail( array $data ) {
-		// Enqueue Ant Design CSS.
-		$antd_css = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'assets/css/vendor/antd-reset.css';
-		if ( file_exists( $antd_css ) ) {
-			wp_enqueue_style(
-				'antd',
-				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/css/vendor/antd-reset.css',
-				[],
-				'5.12.0'
-			);
-		}
-
 		// Enqueue the built React bundle.
 		$asset_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/submission-detail.asset.php';
 		if ( file_exists( $asset_file ) ) {
@@ -341,6 +330,7 @@ class PressPrimer_Assignment_Admin_Submissions {
 				[],
 				$asset['version']
 			);
+			wp_style_add_data( 'ppa-submission-detail', 'rtl', 'replace' );
 		} else {
 			// Fallback: use wp-element, wp-i18n, wp-api-fetch as dependencies.
 			wp_enqueue_script(
@@ -352,6 +342,7 @@ class PressPrimer_Assignment_Admin_Submissions {
 			);
 		}
 
+		wp_set_script_translations( 'ppa-submission-detail', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 		PressPrimer_Assignment_Grading_Data_Service::print_data( 'ppa-submission-detail', 'pressprimerAssignmentSubmissionDetailData', $data );
 	}
 
@@ -625,25 +616,17 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 			$where_values[]  = '';
 		}
 
-		// 2.1: submitted_at date range filter. submitted_to normalized to
-		// end-of-day so the day is fully inclusive. Invalid dates are
-		// silently ignored.
-		$submitted_from_raw = isset( $_GET['submitted_from'] ) ? sanitize_text_field( wp_unslash( $_GET['submitted_from'] ) ) : '';
-		if ( '' !== $submitted_from_raw ) {
-			$ts = strtotime( $submitted_from_raw );
-			if ( false !== $ts ) {
-				$where_clauses[] = 's.submitted_at >= %s';
-				$where_values[]  = gmdate( 'Y-m-d 00:00:00', $ts );
-			}
+		// Submission dates, in the site's days. What isn't a date is ignored.
+		$submitted_from = PressPrimer_Assignment_Content_Utils::site_day_to_utc( isset( $_GET['submitted_from'] ) ? sanitize_text_field( wp_unslash( $_GET['submitted_from'] ) ) : '' );
+		if ( $submitted_from ) {
+			$where_clauses[] = 's.submitted_at >= %s';
+			$where_values[]  = $submitted_from;
 		}
 
-		$submitted_to_raw = isset( $_GET['submitted_to'] ) ? sanitize_text_field( wp_unslash( $_GET['submitted_to'] ) ) : '';
-		if ( '' !== $submitted_to_raw ) {
-			$ts = strtotime( $submitted_to_raw );
-			if ( false !== $ts ) {
-				$where_clauses[] = 's.submitted_at <= %s';
-				$where_values[]  = gmdate( 'Y-m-d 23:59:59', $ts );
-			}
+		$submitted_to = PressPrimer_Assignment_Content_Utils::site_day_to_utc( isset( $_GET['submitted_to'] ) ? sanitize_text_field( wp_unslash( $_GET['submitted_to'] ) ) : '', true );
+		if ( $submitted_to ) {
+			$where_clauses[] = 's.submitted_at <= %s';
+			$where_values[]  = $submitted_to;
 		}
 
 		// Build orderby and order.
@@ -877,7 +860,7 @@ class PressPrimer_Assignment_Submissions_List_Table extends WP_List_Table {
 	public function column_score( $item ) {
 		$grade = PressPrimer_Assignment_Content_Utils::format_grade( $item, $item );
 
-		return '' === $grade ? '&#8212;' : esc_html( $grade );
+		return '' === $grade ? '&#8212;' : '<span dir="auto">' . esc_html( $grade ) . '</span>';
 	}
 
 	/**

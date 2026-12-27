@@ -471,7 +471,20 @@ class PressPrimer_Assignment_Onboarding {
 			];
 		}
 
+		/**
+		 * Filters the setup tour's logo.
+		 *
+		 * It's on a white background, unlike the one of
+		 * 'pressprimer_assignment_dashboard_logo'.
+		 *
+		 * @since 3.0.0
+		 *
+		 * @param string $logo_url Logo URL. Return '' for no logo.
+		 */
+		$logo_url = apply_filters( 'pressprimer_assignment_onboarding_logo', PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/images/PressPrimer-Logo.svg' );
+
 		return [
+			'logoUrl'         => esc_url_raw( (string) $logo_url ),
 			'state'           => $this->get_onboarding_state(),
 			'nonce'           => wp_create_nonce( 'pressprimer_assignment_onboarding' ),
 			'ajaxUrl'         => admin_url( 'admin-ajax.php' ),
@@ -573,6 +586,7 @@ class PressPrimer_Assignment_Onboarding {
 			$asset['version'],
 			true
 		);
+		wp_set_script_translations( 'ppa-onboarding', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
 		// Enqueue CSS if it exists.
 		$css_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/style-onboarding.css';
@@ -583,6 +597,7 @@ class PressPrimer_Assignment_Onboarding {
 				[],
 				$asset['version']
 			);
+			wp_style_add_data( 'ppa-onboarding', 'rtl', 'replace' );
 		}
 
 		// wp-scripts emits a SECOND CSS file per entry — onboarding.css —
@@ -597,6 +612,7 @@ class PressPrimer_Assignment_Onboarding {
 				[],
 				$asset['version']
 			);
+			wp_style_add_data( 'ppa-onboarding-components', 'rtl', 'replace' );
 		}
 
 		wp_localize_script(

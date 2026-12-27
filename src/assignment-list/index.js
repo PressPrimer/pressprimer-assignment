@@ -9,7 +9,7 @@
  */
 
 import { createRoot } from '@wordpress/element';
-import { ConfigProvider } from 'antd';
+import PageDirection from '../shared/components/PageDirection';
 import DeleteDialog from './DeleteDialog';
 
 document.addEventListener( 'DOMContentLoaded', () => {
@@ -28,11 +28,9 @@ document.addEventListener( 'DOMContentLoaded', () => {
 
 		count++;
 		root.render(
-			<ConfigProvider
-				direction={ 'rtl' === document.dir ? 'rtl' : 'ltr' }
-			>
+			<PageDirection>
 				<DeleteDialog key={ count } assignments={ assignments } />
-			</ConfigProvider>
+			</PageDirection>
 		);
 	};
 

@@ -158,7 +158,7 @@ class PressPrimer_Assignment_REST_Email_Optin {
 		}
 
 		// Opt-in: a typed, valid email is required.
-		$email = sanitize_email( wp_unslash( $request->get_param( 'email' ) ?? '' ) );
+		$email = sanitize_email( $request->get_param( 'email' ) ?? '' );
 
 		if ( empty( $email ) || ! is_email( $email ) ) {
 			return new WP_Error(

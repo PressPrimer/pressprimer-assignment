@@ -9,6 +9,7 @@
  */
 
 import { render } from '@wordpress/element';
+import PageDirection from '../shared/components/PageDirection';
 import Reports from './components/Reports';
 import AssignmentPerformanceReport from './components/AssignmentPerformanceReport';
 import './style.css';
@@ -41,6 +42,11 @@ document.addEventListener( 'DOMContentLoaded', () => {
 				Component = Reports;
 		}
 
-		render( <Component />, root );
+		render(
+			<PageDirection>
+				<Component />
+			</PageDirection>,
+			root
+		);
 	}
 } );

@@ -146,7 +146,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 								<?php echo esc_html( strtoupper( $file->file_extension ) ); ?>
 							</span>
 							<span class="ppa-file-name"><?php echo esc_html( $file->original_filename ); ?></span>
-							<span class="ppa-file-size"><?php echo esc_html( $file->get_formatted_size() ); ?></span>
+							<span class="ppa-file-size" dir="auto"><?php echo esc_html( $file->get_formatted_size() ); ?></span>
 						</div>
 						<div class="ppa-file-actions">
 							<a href="<?php echo esc_url( PressPrimer_Assignment_Frontend::get_file_url( $file->id, 'download' ) ); ?>"
@@ -195,12 +195,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 			<?php if ( $ppa_has_result ) : ?>
 				<div class="ppa-grade-label"><?php esc_html_e( 'Result:', 'pressprimer-assignment' ); ?></div>
-				<div class="ppa-grade-score ppa-grade-result"><?php echo esc_html( $ppa_grade ); ?></div>
+				<div class="ppa-grade-score ppa-grade-result"><span dir="auto"><?php echo esc_html( $ppa_grade ); ?></span></div>
 				<?php if ( $ppa_result && '' !== $ppa_result['description'] ) : ?>
 					<div class="ppa-grade-description"><?php echo esc_html( $ppa_result['description'] ); ?></div>
 				<?php endif; ?>
 			<?php else : ?>
-				<div class="ppa-grade-score"><?php echo esc_html( $ppa_grade ); ?></div>
+				<div class="ppa-grade-score"><span dir="auto"><?php echo esc_html( $ppa_grade ); ?></span></div>
 				<div class="ppa-grade-label">
 					<?php esc_html_e( 'points', 'pressprimer-assignment' ); ?>
 				</div>
@@ -349,7 +349,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 						</div>
 						<div class="ppa-submission-card-actions">
 							<?php if ( '' !== $ppa_prev_grade ) : ?>
-								<span class="ppa-submission-card-points <?php echo esc_attr( $prev->passed ? 'ppa-passed' : $ppa_prev_failed ); ?>">
+								<span class="ppa-submission-card-points <?php echo esc_attr( $prev->passed ? 'ppa-passed' : $ppa_prev_failed ); ?>" dir="auto">
 									<?php echo esc_html( $ppa_prev_grade ); ?>
 								</span>
 							<?php else : ?>

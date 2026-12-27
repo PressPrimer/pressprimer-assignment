@@ -554,3 +554,10 @@
 		min-width: 600px;
 	}
 }
+
+/* An arrow outside the translated text. */
+[dir="rtl"] .ppa-whats-new-arrow,
+[dir="rtl"] .ppa-dashboard-card-action .anticon {
+	display: inline-block;
+	transform: scaleX(-1);
+}

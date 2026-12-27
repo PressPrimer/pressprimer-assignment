@@ -12,6 +12,7 @@
 
 import { createRoot } from '@wordpress/element';
 import { message } from 'antd';
+import PageDirection from '../shared/components/PageDirection';
 import { createGradingAdminNav, readQueueContext } from '../grading/adminNav';
 import { getGradingRegistry } from '../grading/slots';
 import { publishViewers } from '../viewers/api';
@@ -41,17 +42,21 @@ document.addEventListener( 'DOMContentLoaded', () => {
 			const queueContext = readQueueContext( window.location.search );
 
 			createRoot( root ).render(
-				<GradingScreen
-					key={ submissionId }
-					submissionId={ submissionId }
-					surface="admin"
-					nav={ createGradingAdminNav(
-						gradingData.adminUrl,
-						queueContext
-					) }
-					queueContext={ queueContext }
-					data={ gradingData.submission ? gradingData : undefined }
-				/>
+				<PageDirection>
+					<GradingScreen
+						key={ submissionId }
+						submissionId={ submissionId }
+						surface="admin"
+						nav={ createGradingAdminNav(
+							gradingData.adminUrl,
+							queueContext
+						) }
+						queueContext={ queueContext }
+						data={
+							gradingData.submission ? gradingData : undefined
+						}
+					/>
+				</PageDirection>
 			);
 		}
 	}

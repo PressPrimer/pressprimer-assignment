@@ -72,7 +72,7 @@ const DateRangePicker = ( { value, onChange } ) => {
 	return (
 		<div className="ppa-date-range-picker">
 			<div className="ppa-date-range-label">
-				<CalendarOutlined style={ { marginRight: 8 } } />
+				<CalendarOutlined style={ { marginInlineEnd: 8 } } />
 				{ __( 'Date Range:', 'pressprimer-assignment' ) }
 			</div>
 			<Space size="middle" wrap>

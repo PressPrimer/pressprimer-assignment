@@ -154,7 +154,7 @@ class PressPrimer_Assignment_REST_Settings {
 		}
 
 		if ( isset( $data['default_max_files'] ) ) {
-			$sanitized['default_max_files'] = min( 20, max( 1, absint( $data['default_max_files'] ) ) );
+			$sanitized['default_max_files'] = min( 50, max( 1, absint( $data['default_max_files'] ) ) );
 		}
 
 		// Page mapping.

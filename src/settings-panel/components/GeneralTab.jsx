@@ -162,13 +162,13 @@ const GeneralTab = ( {
 							'pressprimer-assignment'
 						) }
 						help={ __(
-							'Maximum number of files per submission (1-20).',
+							'Maximum number of files per submission (1-50).',
 							'pressprimer-assignment'
 						) }
 					>
 						<InputNumber
 							min={ 1 }
-							max={ 20 }
+							max={ 50 }
 							value={ settings.default_max_files ?? 5 }
 							onChange={ ( value ) =>
 								updateSetting( 'default_max_files', value )

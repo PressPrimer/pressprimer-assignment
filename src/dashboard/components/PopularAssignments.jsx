@@ -113,7 +113,9 @@ const PopularAssignments = ( { assignments = [], loading } ) => {
 	return (
 		<div className="ppa-dashboard-card">
 			<h3 className="ppa-dashboard-card-title">
-				<FireOutlined style={ { marginRight: 8, color: '#fa541c' } } />
+				<FireOutlined
+					style={ { marginInlineEnd: 8, color: '#fa541c' } }
+				/>
 				{ __( 'Popular Assignments', 'pressprimer-assignment' ) }
 				<span className="ppa-dashboard-card-subtitle">
 					{ __( 'Last 30 days', 'pressprimer-assignment' ) }

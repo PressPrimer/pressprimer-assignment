@@ -341,7 +341,7 @@ const IntegrationsTab = ( { settings, updateSetting, settingsData } ) => {
 										<span>
 											<SettingOutlined
 												style={ {
-													marginRight: 8,
+													marginInlineEnd: 8,
 												} }
 											/>
 											{ __(

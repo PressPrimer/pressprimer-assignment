@@ -25,8 +25,11 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - GET    /ppa/v1/submissions                List submissions with filters
  * - GET    /ppa/v1/submissions/{id}           Get single submission with context
  * - PUT    /ppa/v1/submissions/{id}           Update grading data
+ * - DELETE /ppa/v1/submissions/{id}           Delete a submission and its files
  * - POST   /ppa/v1/submissions/bulk-return    Return multiple submissions
  * - GET    /ppa/v1/grading-data/{id}          Data the grading and detail screens start with
+ * - GET    /ppa/v1/files/{id}/content         Text of a file
+ * - POST   /ppa/v1/files/{id}/re-extract      Extract a file's text again
  *
  * @since 1.0.0
  */
@@ -353,30 +356,27 @@ class PressPrimer_Assignment_REST_Submissions {
 		$submitted_from_raw = $request->get_param( 'submitted_from' );
 		$submitted_from     = null;
 		if ( null !== $submitted_from_raw && '' !== $submitted_from_raw ) {
-			$ts = strtotime( (string) $submitted_from_raw );
-			if ( false === $ts ) {
+			$submitted_from = PressPrimer_Assignment_Content_Utils::site_day_to_utc( $submitted_from_raw );
+			if ( null === $submitted_from ) {
 				return new WP_Error(
 					'invalid_date',
 					__( 'submitted_from is not a valid date.', 'pressprimer-assignment' ),
 					[ 'status' => 400 ]
 				);
 			}
-			$submitted_from = gmdate( 'Y-m-d 00:00:00', $ts );
 		}
 
 		$submitted_to_raw = $request->get_param( 'submitted_to' );
 		$submitted_to     = null;
 		if ( null !== $submitted_to_raw && '' !== $submitted_to_raw ) {
-			$ts = strtotime( (string) $submitted_to_raw );
-			if ( false === $ts ) {
+			$submitted_to = PressPrimer_Assignment_Content_Utils::site_day_to_utc( $submitted_to_raw, true );
+			if ( null === $submitted_to ) {
 				return new WP_Error(
 					'invalid_date',
 					__( 'submitted_to is not a valid date.', 'pressprimer-assignment' ),
 					[ 'status' => 400 ]
 				);
 			}
-			// Normalize to end-of-day so the day is fully inclusive.
-			$submitted_to = gmdate( 'Y-m-d 23:59:59', $ts );
 		}
 
 		$user_id = get_current_user_id();

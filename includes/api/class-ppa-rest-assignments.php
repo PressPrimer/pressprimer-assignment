@@ -24,7 +24,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - POST   /ppa/v1/assignments          Create assignment
  * - GET    /ppa/v1/assignments/{id}     Get single assignment
  * - PUT    /ppa/v1/assignments/{id}     Update assignment
- * - DELETE /ppa/v1/assignments/{id}     Delete assignment
+ * - DELETE /ppa/v1/assignments/{id}     Delete assignment, in batches
+ * - POST   /ppa/v1/assignments/{id}/duplicate   Copy assignment
  * - GET    /ppa/v1/editor-data/assignment/{id}  Data the editor starts with (0 for new)
  *
  * @since 1.0.0
@@ -1354,7 +1355,7 @@ class PressPrimer_Assignment_REST_Assignments {
 			'due_at'                => $assignment->due_at ? get_date_from_gmt( $assignment->due_at ) : null,
 			'due_at_gmt'            => $assignment->due_at ? $assignment->due_at : null,
 			'late_policy'           => $assignment->late_policy,
-			// Decoded, normalized schedule (tiers, cutoff_hours, basis) or null.
+			// Decoded, normalized schedule (cutoff_hours, penalty_percent, basis) or null.
 			'late_penalty_schedule' => $assignment->get_late_penalty_schedule(),
 			'status'                => $assignment->status,
 			'ai_auto_grade'         => (int) $assignment->ai_auto_grade,

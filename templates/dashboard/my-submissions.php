@@ -115,7 +115,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 							<?php if ( ! empty( $display['show_score'] ) ) : ?>
 								<td class="ppa-col-score" data-label="<?php esc_attr_e( 'Grade', 'pressprimer-assignment' ); ?>">
 									<?php if ( '' !== $ppa_grade ) : ?>
-										<span class="ppa-score-display <?php echo esc_attr( $item->submission->passed ? 'ppa-score-passed' : $ppa_failed_class ); ?>">
+										<span class="ppa-score-display <?php echo esc_attr( $item->submission->passed ? 'ppa-score-passed' : $ppa_failed_class ); ?>" dir="auto">
 											<?php echo esc_html( $ppa_grade ); ?>
 										</span>
 									<?php else : ?>

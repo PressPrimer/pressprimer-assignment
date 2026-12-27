@@ -107,6 +107,7 @@ class PressPrimer_Assignment_Admin_Settings {
 			$asset['version'],
 			true
 		);
+		wp_set_script_translations( 'ppa-settings-panel', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
 		// Enqueue the CSS if it exists.
 		$css_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/style-settings-panel.css';
@@ -117,6 +118,7 @@ class PressPrimer_Assignment_Admin_Settings {
 				[],
 				$asset['version']
 			);
+			wp_style_add_data( 'ppa-settings-panel', 'rtl', 'replace' );
 		}
 
 		// wp-scripts emits two CSS bundles per entry: style-{entry}.css for
@@ -131,6 +133,7 @@ class PressPrimer_Assignment_Admin_Settings {
 				[],
 				$asset['version']
 			);
+			wp_style_add_data( 'ppa-settings-panel-components', 'rtl', 'replace' );
 		}
 
 		// Prepare settings data for React.

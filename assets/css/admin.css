@@ -1071,3 +1071,9 @@ a.ant-btn-default:focus {
 .ppa-detail-slots .ppa-grading-slot {
 	margin-bottom: 16px;
 }
+
+/* An arrow outside the translated text. */
+[dir="rtl"] .ppa-upgrade-cta-arrow {
+	display: inline-block;
+	transform: scaleX(-1);
+}

@@ -34,7 +34,7 @@ const AdvancedTab = ( { settings, updateSetting } ) => {
 			{ /* Data Management Section */ }
 			<div className="ppa-settings-section ppa-danger-zone">
 				<Title level={ 4 } className="ppa-settings-section-title">
-					<WarningOutlined style={ { marginRight: 8 } } />
+					<WarningOutlined style={ { marginInlineEnd: 8 } } />
 					{ __( 'Danger Zone', 'pressprimer-assignment' ) }
 				</Title>
 				<Paragraph className="ppa-settings-section-description">
@@ -60,7 +60,10 @@ const AdvancedTab = ( { settings, updateSetting } ) => {
 								)
 							}
 						/>
-						<Text type="secondary" style={ { marginLeft: 12 } }>
+						<Text
+							type="secondary"
+							style={ { marginInlineStart: 12 } }
+						>
 							{ __(
 								'Remove all plugin data when uninstalling',
 								'pressprimer-assignment'
@@ -81,7 +84,7 @@ const AdvancedTab = ( { settings, updateSetting } ) => {
 								<ul
 									style={ {
 										marginBottom: 8,
-										paddingLeft: 20,
+										paddingInlineStart: 20,
 									} }
 								>
 									<li>

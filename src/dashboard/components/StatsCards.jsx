@@ -45,7 +45,7 @@ const StatsCards = ( { stats, loading } ) => {
 		},
 		{
 			key: 'awaiting',
-			label: __( 'Awaiting Grading', 'pressprimer-assignment' ),
+			label: __( 'In the Grading Queue', 'pressprimer-assignment' ),
 			value: stats?.awaiting_grading ?? '-',
 			icon: <InboxOutlined />,
 		},

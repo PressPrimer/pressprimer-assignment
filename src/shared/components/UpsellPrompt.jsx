@@ -55,8 +55,10 @@ const UpsellPrompt = ( { touchpoint, compact = false, style = null } ) => {
 				target="_blank"
 				rel="noopener noreferrer"
 			>
-				{ touchpoint.linkText }
-				<span aria-hidden="true"> →</span>
+				{ touchpoint.linkText }{ ' ' }
+				<span className="ppa-upsell-prompt-arrow" aria-hidden="true">
+					→
+				</span>
 			</a>
 		</div>
 	);

@@ -10,6 +10,7 @@
  */
 
 import { render, unmountComponentAtNode } from '@wordpress/element';
+import PageDirection from '../shared/components/PageDirection';
 import Onboarding from './components/Onboarding';
 import MilestoneNotice from './components/MilestoneNotice';
 import { clearSavedAssignment } from './setupSession';
@@ -44,7 +45,12 @@ const initMilestoneNotice = () => {
 	container.id = 'ppa-milestone-root';
 	host.insertBefore( container, host.firstChild );
 
-	render( <MilestoneNotice />, container );
+	render(
+		<PageDirection>
+			<MilestoneNotice />
+		</PageDirection>,
+		container
+	);
 };
 
 /**
@@ -65,7 +71,12 @@ const initOnboarding = () => {
 		document.body.appendChild( root );
 	}
 
-	render( <Onboarding />, root );
+	render(
+		<PageDirection>
+			<Onboarding />
+		</PageDirection>,
+		root
+	);
 };
 
 /**

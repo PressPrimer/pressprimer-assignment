@@ -111,7 +111,12 @@ const WhatsNewPanel = ( { whatsNew = {}, optin = {}, pluginName } ) => {
 							'Read more on the PressPrimer blog',
 							'pressprimer-assignment'
 						) }{ ' ' }
-						&rarr;
+						<span
+							className="ppa-whats-new-arrow"
+							aria-hidden="true"
+						>
+							→
+						</span>
 					</a>
 				</p>
 			) }

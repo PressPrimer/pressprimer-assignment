@@ -23,7 +23,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Routes:
  * - GET /ppa/v1/grading-queue         List pending submissions
  * - GET /ppa/v1/grading-queue/count   Get pending count (for badge)
- * - GET /ppa/v1/grading-queue/next    Get next submission ID
+ * - GET /ppa/v1/grading-queue/next/{id}  Get next submission ID
+ * - GET /ppa/v1/grading-queue/assignments  Assignments to filter by
  * - GET /ppa/v1/grading-queue/adjacent/{id}  Get the submissions before and after one
  *
  * @since 1.0.0

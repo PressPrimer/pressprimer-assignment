@@ -770,7 +770,7 @@ class PressPrimer_Assignment_Assignment_Renderer {
 			<?php if ( ! empty( $display['show_file_info'] ) && $assignment->accepts_file_upload() ) : ?>
 				<div class="ppa-meta-item">
 					<span class="ppa-meta-label"><?php esc_html_e( 'Max File Size', 'pressprimer-assignment' ); ?></span>
-					<span class="ppa-meta-value"><?php echo esc_html( size_format( $assignment->max_file_size ) ); ?></span>
+					<span class="ppa-meta-value"><span dir="auto"><?php echo esc_html( size_format( $assignment->max_file_size ) ); ?></span></span>
 				</div>
 
 				<div class="ppa-meta-item">

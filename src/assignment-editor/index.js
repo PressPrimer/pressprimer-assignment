@@ -7,6 +7,7 @@
 
 import { createRoot } from '@wordpress/element';
 import { message } from 'antd';
+import PageDirection from '../shared/components/PageDirection';
 import AssignmentEditor from './components/AssignmentEditor';
 import { createAdminNav } from './adminNav';
 import { getSlotRegistry } from './slots';
@@ -33,12 +34,14 @@ document.addEventListener( 'DOMContentLoaded', () => {
 		// A copy, because add-on panels need the original's ID to change
 		// after the first save.
 		createRoot( root ).render(
-			<AssignmentEditor
-				key={ `assignment-${ data.id || 'new' }` }
-				data={ { ...data } }
-				surface="admin"
-				nav={ createAdminNav( data.site.adminUrl ) }
-			/>
+			<PageDirection>
+				<AssignmentEditor
+					key={ `assignment-${ data.id || 'new' }` }
+					data={ { ...data } }
+					surface="admin"
+					nav={ createAdminNav( data.site.adminUrl ) }
+				/>
+			</PageDirection>
 		);
 	}
 } );

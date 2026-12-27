@@ -469,6 +469,7 @@ class PressPrimer_Assignment_Admin {
 			$asset['version'],
 			true
 		);
+		wp_set_script_translations( 'ppa-' . $bundle_name, 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
 		// Enqueue the CSS if it exists.
 		// @wordpress/scripts outputs CSS as style-{name}.css, not {name}.css.
@@ -480,6 +481,7 @@ class PressPrimer_Assignment_Admin {
 				[ 'ppa-admin' ],
 				$asset['version']
 			);
+			wp_style_add_data( 'ppa-' . $bundle_name, 'rtl', 'replace' );
 		}
 
 		// wp-scripts emits a SECOND CSS file per entry — {name}.css — for
@@ -494,6 +496,7 @@ class PressPrimer_Assignment_Admin {
 				[],
 				$asset['version']
 			);
+			wp_style_add_data( 'ppa-' . $bundle_name . '-components', 'rtl', 'replace' );
 		}
 
 		// Localize bundle-specific data.

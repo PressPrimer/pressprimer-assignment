@@ -393,7 +393,10 @@ const EmailTab = ( { settings, updateSetting, settingsData } ) => {
 								)
 							}
 						/>
-						<Text type="secondary" style={ { marginLeft: 12 } }>
+						<Text
+							type="secondary"
+							style={ { marginInlineStart: 12 } }
+						>
 							{ __(
 								'Email students when their submission is received',
 								'pressprimer-assignment'
@@ -420,7 +423,10 @@ const EmailTab = ( { settings, updateSetting, settingsData } ) => {
 								)
 							}
 						/>
-						<Text type="secondary" style={ { marginLeft: 12 } }>
+						<Text
+							type="secondary"
+							style={ { marginInlineStart: 12 } }
+						>
 							{ __(
 								'Email students when their assignment is graded and returned',
 								'pressprimer-assignment'
@@ -442,7 +448,10 @@ const EmailTab = ( { settings, updateSetting, settingsData } ) => {
 								updateSetting( 'admin_new_submission', checked )
 							}
 						/>
-						<Text type="secondary" style={ { marginLeft: 12 } }>
+						<Text
+							type="secondary"
+							style={ { marginInlineStart: 12 } }
+						>
 							{ __(
 								'Email the assignment owner (and any additional addresses set on the assignment) when a student submits',
 								'pressprimer-assignment'
@@ -510,7 +519,7 @@ const EmailTab = ( { settings, updateSetting, settingsData } ) => {
 					<Text strong>
 						{ __( 'Available Tokens:', 'pressprimer-assignment' ) }
 					</Text>
-					<Text type="secondary" style={ { marginLeft: 8 } }>
+					<Text type="secondary" style={ { marginInlineStart: 8 } }>
 						{ __( '(click to copy)', 'pressprimer-assignment' ) }
 					</Text>
 					<div style={ { marginTop: 8 } }>
@@ -617,7 +626,7 @@ const EmailTab = ( { settings, updateSetting, settingsData } ) => {
 					<Text strong>
 						{ __( 'Available Tokens:', 'pressprimer-assignment' ) }
 					</Text>
-					<Text type="secondary" style={ { marginLeft: 8 } }>
+					<Text type="secondary" style={ { marginInlineStart: 8 } }>
 						{ __( '(click to copy)', 'pressprimer-assignment' ) }
 					</Text>
 					<div style={ { marginTop: 8 } }>
@@ -766,7 +775,7 @@ const EmailTab = ( { settings, updateSetting, settingsData } ) => {
 					<Text strong>
 						{ __( 'Available Tokens:', 'pressprimer-assignment' ) }
 					</Text>
-					<Text type="secondary" style={ { marginLeft: 8 } }>
+					<Text type="secondary" style={ { marginInlineStart: 8 } }>
 						{ __( '(click to copy)', 'pressprimer-assignment' ) }
 					</Text>
 					<div style={ { marginTop: 8 } }>

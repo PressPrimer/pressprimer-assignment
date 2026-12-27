@@ -37,9 +37,7 @@ const WelcomeModal = ( { title, content, onStart, onSkip } ) => {
 
 	const startBtnRef = useRef( null );
 
-	const logoUrl = data.pluginUrl
-		? data.pluginUrl + 'assets/images/PressPrimer-Logo.svg'
-		: '';
+	const logoUrl = data.logoUrl;
 
 	/**
 	 * Focus the start button on mount and lock body scroll
@@ -131,7 +129,7 @@ const WelcomeModal = ( { title, content, onStart, onSkip } ) => {
 					<div className="ppa-onboarding-modal__logo">
 						<img
 							src={ logoUrl }
-							alt="PressPrimer"
+							alt={ data.i18n?.pluginName || '' }
 							className="ppa-onboarding-modal__logo-img"
 						/>
 					</div>

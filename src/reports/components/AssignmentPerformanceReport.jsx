@@ -288,7 +288,7 @@ const AssignmentPerformanceReport = () => {
 					</Button>
 					<h1>
 						<TrophyOutlined
-							style={ { marginRight: 12, color: '#faad14' } }
+							style={ { marginInlineEnd: 12, color: '#faad14' } }
 						/>
 						{ __(
 							'Assignment Performance',

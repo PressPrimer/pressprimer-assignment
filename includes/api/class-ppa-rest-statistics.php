@@ -23,6 +23,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Routes:
  * - GET /ppa/v1/statistics/dashboard      Dashboard summary stats
  * - GET /ppa/v1/statistics/activity-chart  Daily activity chart data
+ * - GET /ppa/v1/statistics/overview       Reports overview
+ * - GET /ppa/v1/statistics/assignment-performance  Assignment performance report
  * - GET /ppa/v1/statistics/submissions     Recent submissions list
  *
  * @since 1.0.0
@@ -197,8 +199,8 @@ class PressPrimer_Assignment_REST_Statistics {
 	/**
 	 * Check if current user has reports permission
 	 *
-	 * Allows access for users with the view_reports capability.
-	 * Falls back to manage_own for backwards compatibility.
+	 * Allows access for users with the view_reports or the manage_all
+	 * capability.
 	 *
 	 * @since 1.0.0
 	 *

@@ -527,6 +527,7 @@ class PressPrimer_Assignment_Admin_Assignments {
 					[],
 					$asset['version']
 				);
+				wp_style_add_data( 'ppa-assignment-editor', 'rtl', 'replace' );
 			}
 
 			// wp-scripts emits two CSS bundles per entry: style-{entry}.css for
@@ -541,6 +542,7 @@ class PressPrimer_Assignment_Admin_Assignments {
 					[],
 					$asset['version']
 				);
+				wp_style_add_data( 'ppa-assignment-editor-components', 'rtl', 'replace' );
 			}
 		} else {
 			// Fallback: use wp-element, wp-i18n, wp-api-fetch as dependencies.

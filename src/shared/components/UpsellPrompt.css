@@ -42,3 +42,9 @@
 	white-space: nowrap;
 	text-decoration: none;
 }
+
+/* An arrow outside the translated text. */
+[dir="rtl"] .ppa-upsell-prompt-arrow {
+	display: inline-block;
+	transform: scaleX(-1);
+}

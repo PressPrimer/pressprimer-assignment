@@ -361,6 +361,7 @@ class PressPrimer_Assignment_Editor_Data_Service {
 	 * @return array {
 	 *     @type string $timezoneString Time zone.
 	 *     @type string $siteNow        Current time, in the admin display format.
+	 *     @type string $siteDate       Current date, YYYY-MM-DD.
 	 * }
 	 */
 	public static function get_site_clock() {
@@ -368,6 +369,7 @@ class PressPrimer_Assignment_Editor_Data_Service {
 			'timezoneString' => wp_timezone_string(),
 			// The PHP twin of ADMIN_DATETIME_FORMAT.
 			'siteNow'        => wp_date( 'M j, Y g:i A' ),
+			'siteDate'       => wp_date( 'Y-m-d' ),
 		];
 	}
 }

@@ -333,17 +333,6 @@ class PressPrimer_Assignment_Admin_Grading {
 	 * @param array $data Screen data.
 	 */
 	private function enqueue_grading_interface( array $data ) {
-		// Enqueue Ant Design CSS.
-		$antd_css = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'assets/css/vendor/antd-reset.css';
-		if ( file_exists( $antd_css ) ) {
-			wp_enqueue_style(
-				'antd',
-				PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/css/vendor/antd-reset.css',
-				[],
-				'5.12.0'
-			);
-		}
-
 		// Enqueue grading CSS.
 		wp_enqueue_style(
 			'ppa-grading',
@@ -377,6 +366,7 @@ class PressPrimer_Assignment_Admin_Grading {
 					[],
 					$asset['version']
 				);
+				wp_style_add_data( 'ppa-grading-interface', 'rtl', 'replace' );
 			}
 
 			// wp-scripts emits two CSS bundles per entry: style-{entry}.css for
@@ -391,6 +381,7 @@ class PressPrimer_Assignment_Admin_Grading {
 					[],
 					$asset['version']
 				);
+				wp_style_add_data( 'ppa-grading-interface-components', 'rtl', 'replace' );
 			}
 		} else {
 			// Fallback: use wp-element, wp-i18n, wp-api-fetch, wp-editor as dependencies.
@@ -403,6 +394,7 @@ class PressPrimer_Assignment_Admin_Grading {
 			);
 		}
 
+		wp_set_script_translations( 'ppa-grading-interface', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 		PressPrimer_Assignment_Grading_Data_Service::print_data( 'ppa-grading-interface', 'pressprimerAssignmentGradingData', $data );
 	}
 }

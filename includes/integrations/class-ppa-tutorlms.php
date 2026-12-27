@@ -557,6 +557,7 @@ class PressPrimer_Assignment_TutorLMS {
 			PRESSPRIMER_ASSIGNMENT_VERSION,
 			true
 		);
+		wp_set_script_translations( 'ppa-tutorlms-editor', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
 		wp_localize_script(
 			'ppa-tutorlms-editor',

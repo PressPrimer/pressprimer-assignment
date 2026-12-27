@@ -249,6 +249,11 @@ class PressPrimer_Assignment_REST_Categories {
 			$params[] = absint( $args['where']['created_by'] );
 		}
 
+		if ( ! empty( $args['where']['parent_id'] ) ) {
+			$where   .= ' AND parent_id = %d';
+			$params[] = absint( $args['where']['parent_id'] );
+		}
+
 		$where .= ' ORDER BY name ASC';
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching

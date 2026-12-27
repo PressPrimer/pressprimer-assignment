@@ -474,7 +474,7 @@ class PressPrimer_Assignment_Shortcodes {
 				$grade = PressPrimer_Assignment_Content_Utils::format_grade( $submission, $assignment );
 
 				if ( ! empty( $display['show_score'] ) && '' !== $grade ) {
-					$html .= ' <span class="ppa-submission-score">';
+					$html .= ' <span class="ppa-submission-score" dir="auto">';
 					$html .= esc_html( $grade );
 					$html .= '</span>';
 				}

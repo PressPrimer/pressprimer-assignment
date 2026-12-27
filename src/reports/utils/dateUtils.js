@@ -5,45 +5,31 @@
  * @since 1.0.0
  */
 
+import dayjs from 'dayjs';
+
+const PRESET_DAYS = { '7days': 7, '30days': 30, '90days': 90 };
+
 /**
  * Get date range based on preset.
  *
  * @param {string} preset Preset name (7days, 30days, 90days, all).
- * @return {Object} Date range with from and to dates (YYYY-MM-DD format).
+ * @return {Object} from: the first of the site's days (YYYY-MM-DD), or null for all. to: null, for up to now.
  */
 export const getDateRange = ( preset ) => {
-	// For "all", return null dates (no filtering).
-	if ( preset === 'all' ) {
+	const days = PRESET_DAYS[ preset ];
+
+	if ( ! days ) {
 		return { from: null, to: null };
 	}
 
-	// Get today's date at end of day for the "to" date.
-	const today = new Date();
-	// Add one day to include all of today's records.
-	const tomorrow = new Date( today );
-	tomorrow.setDate( tomorrow.getDate() + 1 );
-	const to = tomorrow.toISOString().split( 'T' )[ 0 ];
+	// Today where the site is, which can be another day than here.
+	const today = dayjs( window.pressprimerAssignmentAdmin?.siteDate );
 
-	// Calculate "from" date based on preset.
-	const fromDate = new Date( today );
-
-	switch ( preset ) {
-		case '7days':
-			fromDate.setDate( fromDate.getDate() - 6 ); // -6 to include today as day 7.
-			break;
-		case '30days':
-			fromDate.setDate( fromDate.getDate() - 29 ); // -29 to include today as day 30.
-			break;
-		case '90days':
-			fromDate.setDate( fromDate.getDate() - 89 ); // -89 to include today as day 90.
-			break;
-		default:
-			return { from: null, to: null };
-	}
-
-	const from = fromDate.toISOString().split( 'T' )[ 0 ];
-
-	return { from, to };
+	return {
+		// Today is one of the days.
+		from: today.subtract( days - 1, 'day' ).format( 'YYYY-MM-DD' ),
+		to: null,
+	};
 };
 
 /**

@@ -159,6 +159,7 @@ class PressPrimer_Assignment_Frontend {
 			$asset['version'],
 			true
 		);
+		wp_set_script_translations( 'ppa-frontend-submission-viewer', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
 		$files     = $submission->get_files();
 		$file_data = array();

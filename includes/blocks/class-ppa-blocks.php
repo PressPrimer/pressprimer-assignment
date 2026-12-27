@@ -148,6 +148,7 @@ class PressPrimer_Assignment_Blocks {
 			$asset['dependencies'],
 			$asset['version']
 		);
+		wp_set_script_translations( 'pressprimer-assignment-assignment-block-editor', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
 		// Register editor style.
 		wp_register_style(
@@ -276,6 +277,7 @@ class PressPrimer_Assignment_Blocks {
 			$asset['dependencies'],
 			$asset['version']
 		);
+		wp_set_script_translations( 'pressprimer-assignment-my-submissions-block-editor', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 
 		// Register editor style.
 		wp_register_style(

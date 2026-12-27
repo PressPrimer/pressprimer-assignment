@@ -252,7 +252,10 @@ const Detail = ( { submissionId, data, onDeleted } ) => {
 					>
 						{ submission.student_name }
 						{ submission.student_email && (
-							<Text type="secondary" style={ { marginLeft: 8 } }>
+							<Text
+								type="secondary"
+								style={ { marginInlineStart: 8 } }
+							>
 								({ submission.student_email })
 							</Text>
 						) }

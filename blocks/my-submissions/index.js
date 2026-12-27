@@ -120,7 +120,7 @@ function Edit( props ) {
 			>
 				<div
 					style={ {
-						textAlign: 'left',
+						textAlign: 'start',
 						width: '100%',
 						padding: '20px',
 					} }
@@ -139,7 +139,7 @@ function Edit( props ) {
 					<ul
 						style={ {
 							margin: 0,
-							paddingLeft: '20px',
+							paddingInlineStart: '20px',
 							color: '#666',
 							fontSize: '13px',
 						} }

@@ -980,7 +980,7 @@ const AppearanceTab = ( { settings, updateSetting } ) => {
 								<Text
 									style={ {
 										minWidth: 40,
-										textAlign: 'right',
+										textAlign: 'end',
 									} }
 								>
 									{ getCurrentSpacingValue( 'line_height' ) }
@@ -1031,7 +1031,7 @@ const AppearanceTab = ( { settings, updateSetting } ) => {
 								<Text
 									style={ {
 										minWidth: 50,
-										textAlign: 'right',
+										textAlign: 'end',
 									} }
 								>
 									{ getCurrentSpacingValue( 'max_width' ) }px

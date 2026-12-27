@@ -186,6 +186,7 @@ class PressPrimer_Assignment_Portable_Bundles {
 		wp_enqueue_script( 'ppa-viewers' );
 		wp_set_script_translations( 'ppa-viewers', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
 		wp_enqueue_style( 'ppa-viewers', PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/viewers.css', [], wp_scripts()->registered['ppa-viewers']->ver );
+		wp_style_add_data( 'ppa-viewers', 'rtl', 'replace' );
 
 		// 'surfaces' is about wp-admin and the dashboard.
 		$handles = array_map(

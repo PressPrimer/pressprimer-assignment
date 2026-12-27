@@ -49,93 +49,70 @@ class PressPrimer_Assignment_Statistics_Service {
 	const OVERVIEW_CACHE_DURATION = 3600; // 1 hour.
 
 	/**
-	 * Clear dashboard statistics cache
+	 * Option with the caches' version
 	 *
-	 * Call this method when assignments or submissions change
-	 * to ensure the dashboard displays fresh data.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param int|null $author_id Optional. Clear cache for specific author only.
+	 * @since 3.0.0
+	 * @var string
 	 */
-	public static function clear_dashboard_cache( $author_id = null ) {
-		if ( $author_id ) {
-			delete_transient( 'pressprimer_assignment_dashboard_stats_' . absint( $author_id ) );
-		}
-
-		// Always clear the global cache.
-		delete_transient( 'pressprimer_assignment_dashboard_stats_all' );
-
-		// Clear all per-user dashboard caches (prefix match).
-		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Deleting transients by prefix.
-		$wpdb->query(
-			"DELETE FROM {$wpdb->options}
-			WHERE option_name LIKE '_transient_pressprimer\_assignment\_dashboard\_stats\_%'
-				OR option_name LIKE '_transient_timeout_pressprimer\_assignment\_dashboard\_stats\_%'"
-		);
-	}
+	const CACHE_VERSION_OPTION = 'pressprimer_assignment_statistics_version';
 
 	/**
-	 * Clear activity chart transient cache
+	 * Get the name of a cache
 	 *
-	 * Deletes all activity chart transients so the next request
-	 * fetches fresh data from the database. Called when submissions
-	 * are created, graded, or deleted.
+	 * It has the version in it, so a new version leaves every cache behind.
+	 * They can't be deleted by name: with a persistent object cache, they
+	 * aren't in the options table.
 	 *
-	 * @since 1.0.0
+	 * @since 3.0.0
+	 *
+	 * @param string $name What's in it, such as 'overview_all'.
+	 * @return string Transient name.
 	 */
-	public static function clear_activity_chart_cache() {
-		global $wpdb;
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Deleting transients by prefix.
-		$wpdb->query(
-			"DELETE FROM {$wpdb->options}
-			WHERE option_name LIKE '_transient_pressprimer\_assignment\_chart\_%'
-				OR option_name LIKE '_transient_timeout_pressprimer\_assignment\_chart\_%'"
-		);
+	private static function get_cache_key( $name ) {
+		return 'pressprimer_assignment_' . $name . '_' . get_option( self::CACHE_VERSION_OPTION, '0' );
 	}
 
 	/**
 	 * Clear all statistics caches
 	 *
-	 * Convenience method to clear both dashboard and chart caches.
+	 * Call this when assignments or submissions change, so the next request
+	 * gets fresh numbers. The old caches expire within an hour.
 	 *
 	 * @since 1.0.0
-	 *
-	 * @param int|null $author_id Optional. Author ID for targeted dashboard cache clear.
+	 * @since 3.0.0 Ignores its argument. Also works with a persistent object cache.
 	 */
-	public static function clear_all_caches( $author_id = null ) {
-		// When called via action hooks the first arg may be a Submission
-		// object or a submission ID rather than an author ID — normalise.
-		if ( is_object( $author_id ) ) {
-			$author_id = null;
-		} elseif ( $author_id ) {
-			$author_id = absint( $author_id );
-		}
-
-		self::clear_dashboard_cache( $author_id );
-		self::clear_activity_chart_cache();
-		self::clear_overview_cache();
+	public static function clear_all_caches() {
+		update_option( self::CACHE_VERSION_OPTION, uniqid( '', true ), false );
 	}
 
 	/**
-	 * Clear overview statistics cache
-	 *
-	 * Deletes overview stats transients so the next request
-	 * fetches fresh data from the database.
+	 * Clear the dashboard's statistics
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Clears all statistics caches.
+	 */
+	public static function clear_dashboard_cache() {
+		self::clear_all_caches();
+	}
+
+	/**
+	 * Clear the activity chart's data
+	 *
+	 * @since 1.0.0
+	 * @since 3.0.0 Clears all statistics caches.
+	 */
+	public static function clear_activity_chart_cache() {
+		self::clear_all_caches();
+	}
+
+	/**
+	 * Clear the reports' overview
+	 *
+	 * @since 1.0.0
+	 * @since 3.0.0 Clears all statistics caches.
 	 */
 	public static function clear_overview_cache() {
-		global $wpdb;
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Deleting transients by prefix.
-		$wpdb->query(
-			"DELETE FROM {$wpdb->options}
-			WHERE option_name LIKE '_transient_pressprimer\_assignment\_overview\_%'
-				OR option_name LIKE '_transient_timeout_pressprimer\_assignment\_overview\_%'"
-		);
+		self::clear_all_caches();
 	}
 
 	/**
@@ -234,7 +211,7 @@ class PressPrimer_Assignment_Statistics_Service {
 	 * @return array Overview statistics.
 	 */
 	public function get_overview_stats( $author_id = null ) {
-		$cache_key = 'pressprimer_assignment_overview_' . ( $author_id ? absint( $author_id ) : 'all' );
+		$cache_key = self::get_cache_key( 'overview_' . ( $author_id ? absint( $author_id ) : 'all' ) );
 		$cached    = get_transient( $cache_key );
 
 		if ( false !== $cached ) {
@@ -402,79 +379,66 @@ class PressPrimer_Assignment_Statistics_Service {
 
 		$where_sql = implode( ' AND ', $where );
 
-		// Build date filtering for submissions (non-draft only).
-		$date_where = "s.status != 'draft'";
-		if ( $args['date_from'] ) {
-			$date_where .= $wpdb->prepare( ' AND s.submitted_at >= %s', sanitize_text_field( $args['date_from'] ) );
+		// The dates are the site's days.
+		$date_sql  = '';
+		$date_from = PressPrimer_Assignment_Content_Utils::site_day_to_utc( $args['date_from'] );
+		$date_to   = PressPrimer_Assignment_Content_Utils::site_day_to_utc( $args['date_to'], true );
+		if ( $date_from ) {
+			$date_sql .= $wpdb->prepare( ' AND s.submitted_at >= %s', $date_from );
 		}
-		if ( $args['date_to'] ) {
-			$date_where .= $wpdb->prepare( ' AND s.submitted_at <= %s', sanitize_text_field( $args['date_to'] ) . ' 23:59:59' );
-		}
-
-		// Build graded-only date filter for pass and score calculations.
-		$graded_where = "s.status IN ('graded', 'returned')";
-		if ( $args['date_from'] ) {
-			$graded_where .= $wpdb->prepare( ' AND s.submitted_at >= %s', sanitize_text_field( $args['date_from'] ) );
-		}
-		if ( $args['date_to'] ) {
-			$graded_where .= $wpdb->prepare( ' AND s.submitted_at <= %s', sanitize_text_field( $args['date_to'] ) . ' 23:59:59' );
+		if ( $date_to ) {
+			$date_sql .= $wpdb->prepare( ' AND s.submitted_at <= %s', $date_to );
 		}
 
-		// Validate orderby against whitelist.
-		$allowed_orderby = [
-			'title'            => 'a.title',
-			'submissions'      => 'submissions',
-			'avg_score'        => 'avg_score',
-			'pass_rate'        => 'pass_rate',
-			'awaiting_grading' => 'awaiting_grading',
-			'avg_grading_time' => 'avg_grading_time',
-		];
+		// All but drafts, and the graded ones for scores and passes.
+		$date_where   = "s.status != 'draft'" . $date_sql;
+		$graded_where = "s.status IN ('graded', 'returned')" . $date_sql;
 
-		$orderby_column = isset( $allowed_orderby[ $args['orderby'] ] ) ? $allowed_orderby[ $args['orderby'] ] : 'submissions';
-		$order          = strtoupper( $args['order'] ) === 'ASC' ? 'ASC' : 'DESC';
+		// Column aliases of the query below.
+		$sortable = [ 'title', 'submissions', 'avg_score', 'pass_rate', 'awaiting_grading', 'avg_grading_time' ];
+		$orderby  = in_array( $args['orderby'], $sortable, true ) ? $args['orderby'] : 'submissions';
 
-		// Build ORDER BY with sanitize_sql_orderby.
-		$order_sql = sanitize_sql_orderby( "{$orderby_column} {$order}" );
-		$order_sql = $order_sql ? "ORDER BY {$order_sql}" : 'ORDER BY submissions DESC';
+		$args['per_page'] = min( 100, max( 1, absint( $args['per_page'] ) ) );
+		$args['page']     = max( 1, absint( $args['page'] ) );
 
 		$offset = ( $args['page'] - 1 ) * $args['per_page'];
 
 		// COALESCE: pre-1.10 graded rows have NULL max_points_at_grading
 		// and fall back to the live a.max_points value.
 		// Main query: LEFT JOIN to include assignments with zero submissions.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dynamic report queries with pagination not suitable for caching.
-		$results = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT
-					a.id,
-					a.title,
-					a.grading_type,
-					a.grading_scale_json,
-					COUNT(CASE WHEN {$date_where} THEN s.id END) AS submissions,
-					ROUND(AVG(CASE WHEN {$graded_where} THEN (s.score / NULLIF(COALESCE(s.max_points_at_grading, a.max_points), 0)) * 100 END), 1) AS avg_score,
-					ROUND(
-						(SUM(CASE WHEN {$graded_where} AND s.passed = 1 THEN 1 ELSE 0 END) /
-						NULLIF(COUNT(CASE WHEN {$graded_where} THEN s.passed END), 0)) * 100,
-					1) AS pass_rate,
-					COUNT(CASE WHEN s.status IN ('submitted', 'grading') THEN s.id END) AS awaiting_grading,
-					ROUND(AVG(
-						CASE WHEN {$graded_where}
-							AND s.submitted_at IS NOT NULL
-							AND s.graded_at IS NOT NULL
-							AND s.graded_at > s.submitted_at
-							THEN TIMESTAMPDIFF(SECOND, s.submitted_at, s.graded_at)
-						END
-					)) AS avg_grading_time
-				FROM {$assignments_table} a
-				LEFT JOIN {$submissions_table} s ON a.id = s.assignment_id{$join_scope}
-				WHERE {$where_sql}
-				GROUP BY a.id
-				{$order_sql}
-				LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names and validated clauses safely constructed.
-				$args['per_page'],
-				$offset
-			)
-		);
+		$sql = "SELECT
+				a.id,
+				a.title,
+				a.grading_type,
+				a.grading_scale_json,
+				COUNT(CASE WHEN {$date_where} THEN s.id END) AS submissions,
+				ROUND(AVG(CASE WHEN {$graded_where} THEN (s.score / NULLIF(COALESCE(s.max_points_at_grading, a.max_points), 0)) * 100 END), 1) AS avg_score,
+				ROUND(
+					(SUM(CASE WHEN {$graded_where} AND s.passed = 1 THEN 1 ELSE 0 END) /
+					NULLIF(COUNT(CASE WHEN {$graded_where} THEN s.passed END), 0)) * 100,
+				1) AS pass_rate,
+				COUNT(CASE WHEN s.status IN ('submitted', 'grading') THEN s.id END) AS awaiting_grading,
+				ROUND(AVG(
+					CASE WHEN {$graded_where}
+						AND s.submitted_at IS NOT NULL
+						AND s.graded_at IS NOT NULL
+						AND s.graded_at > s.submitted_at
+						THEN TIMESTAMPDIFF(SECOND, s.submitted_at, s.graded_at)
+					END
+				)) AS avg_grading_time
+			FROM {$assignments_table} a
+			LEFT JOIN {$submissions_table} s ON a.id = s.assignment_id{$join_scope}
+			WHERE {$where_sql}
+			GROUP BY a.id";
+
+		// Equal rows go by ID, so none shows on two pages.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Table names and prepared conditions.
+		if ( 'ASC' === strtoupper( $args['order'] ) ) {
+			$results = $wpdb->get_results( $wpdb->prepare( "{$sql} ORDER BY %i ASC, a.id ASC LIMIT %d OFFSET %d", $orderby, $args['per_page'], $offset ) );
+		} else {
+			$results = $wpdb->get_results( $wpdb->prepare( "{$sql} ORDER BY %i DESC, a.id DESC LIMIT %d OFFSET %d", $orderby, $args['per_page'], $offset ) );
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 
 		// Get total count of matching assignments.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dynamic report queries.
@@ -599,7 +563,7 @@ class PressPrimer_Assignment_Statistics_Service {
 	 * @return array Dashboard statistics.
 	 */
 	public function get_dashboard_stats( $author_id = null ) {
-		$cache_key = 'pressprimer_assignment_dashboard_stats_' . ( $author_id ? absint( $author_id ) : 'all' );
+		$cache_key = self::get_cache_key( 'dashboard_stats_' . ( $author_id ? absint( $author_id ) : 'all' ) );
 		$cached    = get_transient( $cache_key );
 
 		if ( false !== $cached ) {
@@ -638,38 +602,17 @@ class PressPrimer_Assignment_Statistics_Service {
 		list( $assignment_filter, $assignment_params ) = $this->get_scope_filter( $author_id );
 
 		// --- Recent submissions (7 days) ---
-		$recent_params = $assignment_params;
-		$recent_where  = "WHERE s.status != 'draft' AND s.submitted_at >= %s" . $assignment_filter;
-
-		$recent_params[] = $seven_days_ago;
-
-		// Reorder: submitted_at param must come after assignment_id params in the WHERE clause.
-		// Actually, the WHERE has assignment_filter after submitted_at, so params order = [submitted_at, ...assignment_ids].
-		// Let's fix the order: WHERE clause has s.submitted_at >= %s first, then AND s.assignment_id IN (...).
-		$recent_params_ordered   = [];
-		$recent_params_ordered[] = $seven_days_ago;
-		$recent_params_ordered   = array_merge( $recent_params_ordered, $assignment_params );
-
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$recent_submissions = (int) $wpdb->get_var(
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from assignment IDs.
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM {$submissions_table} s WHERE s.status != 'draft' AND s.submitted_at >= %s{$assignment_filter}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix, filter built with placeholders.
-				$recent_params_ordered
+				array_merge( [ $seven_days_ago ], $assignment_params )
 			)
 		);
 
-		// --- Awaiting grading (submitted + grading status) ---
-		$awaiting_params = $assignment_params;
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$awaiting_grading = (int) $wpdb->get_var(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from assignment IDs.
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$submissions_table} s WHERE s.status IN ('submitted', 'grading'){$assignment_filter}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix, filter built with placeholders.
-				$awaiting_params
-			)
-		);
+		// The same number as the Grading menu's badge: the caller's own queue.
+		$awaiting_grading = PressPrimer_Assignment_Grading_Queue_Service::get_pending_count();
 
 		// --- Graded in last 7 days ---
 		$graded_params   = [];
@@ -797,7 +740,7 @@ class PressPrimer_Assignment_Statistics_Service {
 		$days      = isset( $args['days'] ) ? min( absint( $args['days'] ), 730 ) : 90;
 		$author_id = isset( $args['author_id'] ) ? $args['author_id'] : null;
 
-		$cache_key = 'pressprimer_assignment_chart_' . $days . '_' . ( $author_id ? absint( $author_id ) : 'all' );
+		$cache_key = self::get_cache_key( 'chart_' . $days . '_' . ( $author_id ? absint( $author_id ) : 'all' ) );
 		$cached    = get_transient( $cache_key );
 
 		if ( false !== $cached ) {
@@ -809,22 +752,25 @@ class PressPrimer_Assignment_Statistics_Service {
 		$assignments_table = $wpdb->prefix . 'ppa_assignments';
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
 
-		$end_date   = gmdate( 'Y-m-d' );
-		$start_date = gmdate( 'Y-m-d', time() - ( $days * DAY_IN_SECONDS ) );
+		// The site's days. The stored times are UTC.
+		$today      = new DateTimeImmutable( 'today', wp_timezone() );
+		$end_date   = $today->format( 'Y-m-d' );
+		$start_date = $today->modify( "-{$days} days" )->format( 'Y-m-d' );
+		$start_utc  = PressPrimer_Assignment_Content_Utils::site_day_to_utc( $start_date );
+		$end_utc    = PressPrimer_Assignment_Content_Utils::site_day_to_utc( $end_date, true );
+
+		list( $offset_sql, $offset_params ) = $this->get_utc_offset_sql( strtotime( $start_utc . ' UTC' ), strtotime( $end_utc . ' UTC' ) );
 
 		// Build the submission filter (always carries a placeholder).
 		list( $assignment_filter, $assignment_params ) = $this->get_scope_filter( $author_id );
 
-		$query_params   = [];
-		$query_params[] = $start_date;
-		$query_params[] = $end_date;
-		$query_params   = array_merge( $query_params, $assignment_params );
+		$query_params = array_merge( $offset_params, [ $start_utc, $end_utc ], $assignment_params );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$rows = $wpdb->get_results(
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic param count from assignment IDs.
 			$wpdb->prepare(
-				"SELECT DATE(s.submitted_at) AS date,
+				"SELECT DATE(DATE_ADD(s.submitted_at, INTERVAL {$offset_sql} SECOND)) AS site_day,
 					COUNT(*) AS submissions,
 					ROUND(AVG(
 						CASE WHEN s.score IS NOT NULL AND COALESCE(s.max_points_at_grading, a.max_points) > 0
@@ -835,11 +781,11 @@ class PressPrimer_Assignment_Statistics_Service {
 				FROM {$submissions_table} s
 				INNER JOIN {$assignments_table} a ON s.assignment_id = a.id
 				WHERE s.status != 'draft'
-					AND DATE(s.submitted_at) >= %s
-					AND DATE(s.submitted_at) <= %s
+					AND s.submitted_at >= %s
+					AND s.submitted_at <= %s
 					{$assignment_filter}
-				GROUP BY DATE(s.submitted_at)
-				ORDER BY date ASC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix, filter built with placeholders.
+				GROUP BY site_day
+				ORDER BY site_day ASC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table from $wpdb->prefix, filter built with placeholders.
 				$query_params
 			)
 		);
@@ -848,7 +794,7 @@ class PressPrimer_Assignment_Statistics_Service {
 		$data_by_date = [];
 		if ( $rows ) {
 			foreach ( $rows as $row ) {
-				$data_by_date[ $row->date ] = [
+				$data_by_date[ $row->site_day ] = [
 					'submissions' => (int) $row->submissions,
 					'avg_score'   => $row->avg_score !== null ? (float) $row->avg_score : null,
 				];
@@ -984,6 +930,41 @@ class PressPrimer_Assignment_Statistics_Service {
 		}
 
 		return [ 'items' => $items ];
+	}
+
+	/**
+	 * Build SQL for the site's offset from UTC when a submission came in
+	 *
+	 * It changes with daylight saving time, and MySQL may not know the time
+	 * zones by name.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $start Start of the range, as a timestamp.
+	 * @param int $end   End of the range.
+	 * @return array {
+	 *     @type string $0 Expression in seconds on the `s` alias, with placeholders.
+	 *     @type array  $1 Values for the placeholders.
+	 * }
+	 */
+	private function get_utc_offset_sql( $start, $end ) {
+		$timezone = wp_timezone();
+		$offset   = $timezone->getOffset( new DateTimeImmutable( '@' . $start ) );
+		$changes  = $timezone->getTransitions( $start, $end );
+		$sql      = '';
+		$params   = [];
+
+		// The first one is the start of the range. A fixed offset has none.
+		foreach ( array_slice( $changes ? $changes : [], 1 ) as $change ) {
+			$sql     .= ' WHEN s.submitted_at < %s THEN %d';
+			$params[] = gmdate( 'Y-m-d H:i:s', $change['ts'] );
+			$params[] = $offset;
+			$offset   = $change['offset'];
+		}
+
+		$params[] = $offset;
+
+		return [ $sql ? "(CASE{$sql} ELSE %d END)" : '%d', $params ];
 	}
 
 	/**

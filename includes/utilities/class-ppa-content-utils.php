@@ -160,4 +160,25 @@ class PressPrimer_Assignment_Content_Utils {
 			|| doing_action( 'wp_footer' )
 			|| is_feed();
 	}
+
+	/**
+	 * Get when one of the site's days starts or ends, in UTC
+	 *
+	 * For comparing the dates people pick with stored times.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param mixed $date Date, YYYY-MM-DD. The time of a longer one is ignored.
+	 * @param bool  $end  The day's last second instead of its first.
+	 * @return string|null MySQL datetime in UTC, or null when it's empty or not a date.
+	 */
+	public static function site_day_to_utc( $date, $end = false ) {
+		$timestamp = is_string( $date ) && '' !== $date ? strtotime( $date ) : false;
+
+		if ( false === $timestamp ) {
+			return null;
+		}
+
+		return get_gmt_from_date( gmdate( 'Y-m-d', $timestamp ) . ( $end ? ' 23:59:59' : ' 00:00:00' ) );
+	}
 }

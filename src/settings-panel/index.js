@@ -7,6 +7,7 @@
 
 import { render } from '@wordpress/element';
 import { message } from 'antd';
+import PageDirection from '../shared/components/PageDirection';
 import SettingsPage from './components/SettingsPage';
 import './style.css';
 
@@ -24,6 +25,11 @@ document.addEventListener( 'DOMContentLoaded', () => {
 	if ( root ) {
 		const settingsData = window.pressprimerAssignmentSettingsData || {};
 
-		render( <SettingsPage settingsData={ settingsData } />, root );
+		render(
+			<PageDirection>
+				<SettingsPage settingsData={ settingsData } />
+			</PageDirection>,
+			root
+		);
 	}
 } );

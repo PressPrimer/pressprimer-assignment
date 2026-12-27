@@ -7,7 +7,7 @@
  * @since 1.0.0
  */
 
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { Table, Tag, Empty, Button } from 'antd';
 import {
 	ClockCircleOutlined,
@@ -53,17 +53,29 @@ const formatDate = ( dateStr ) => {
 		return __( 'Just now', 'pressprimer-assignment' );
 	}
 	if ( diffMins < 60 ) {
-		return `${ diffMins }m ${ __( 'ago', 'pressprimer-assignment' ) }`;
+		return sprintf(
+			/* translators: %d: number of minutes */
+			__( '%dm ago', 'pressprimer-assignment' ),
+			diffMins
+		);
 	}
 
 	const diffHours = Math.floor( diffMins / 60 );
 	if ( diffHours < 24 ) {
-		return `${ diffHours }h ${ __( 'ago', 'pressprimer-assignment' ) }`;
+		return sprintf(
+			/* translators: %d: number of hours */
+			__( '%dh ago', 'pressprimer-assignment' ),
+			diffHours
+		);
 	}
 
 	const diffDays = Math.floor( diffHours / 24 );
 	if ( diffDays < 7 ) {
-		return `${ diffDays }d ${ __( 'ago', 'pressprimer-assignment' ) }`;
+		return sprintf(
+			/* translators: %d: number of days */
+			__( '%dd ago', 'pressprimer-assignment' ),
+			diffDays
+		);
 	}
 
 	return date.toLocaleDateString();
@@ -177,12 +189,12 @@ const RecentActivity = ( { submissions = [], loading } ) => {
 			render: ( type ) =>
 				type === 'text' ? (
 					<span>
-						<FileTextOutlined style={ { marginRight: 4 } } />
+						<FileTextOutlined style={ { marginInlineEnd: 4 } } />
 						{ __( 'Text', 'pressprimer-assignment' ) }
 					</span>
 				) : (
 					<span>
-						<FileOutlined style={ { marginRight: 4 } } />
+						<FileOutlined style={ { marginInlineEnd: 4 } } />
 						{ __( 'File', 'pressprimer-assignment' ) }
 					</span>
 				),
@@ -204,7 +216,7 @@ const RecentActivity = ( { submissions = [], loading } ) => {
 		<div className="ppa-dashboard-card ppa-dashboard-card--large">
 			<div className="ppa-dashboard-card-header">
 				<h3 className="ppa-dashboard-card-title">
-					<ClockCircleOutlined style={ { marginRight: 8 } } />
+					<ClockCircleOutlined style={ { marginInlineEnd: 8 } } />
 					{ __( 'Recent Activity', 'pressprimer-assignment' ) }
 				</h3>
 				<Button

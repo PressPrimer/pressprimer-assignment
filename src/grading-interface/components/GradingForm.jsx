@@ -1198,7 +1198,7 @@ const GradingForm = ( {
 								</Text>
 								{ submission.submission_number > 1 && (
 									<Tag
-										style={ { marginLeft: 8 } }
+										style={ { marginInlineStart: 8 } }
 										color="blue"
 									>
 										{ sprintf(
@@ -1649,7 +1649,7 @@ const GradingForm = ( {
 															changeScore( val );
 														} }
 														style={ {
-															marginRight: 4,
+															marginInlineEnd: 4,
 															marginBottom: 4,
 														} }
 													>
