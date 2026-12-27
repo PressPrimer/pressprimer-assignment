@@ -676,6 +676,9 @@ class PressPrimer_Assignment_REST_Assignments {
 	/**
 	 * Delete an assignment
 	 *
+	 * Deletes up to 25 of its submissions per request, and the assignment
+	 * with the last ones. Repeat the request until 'remaining' is 0.
+	 *
 	 * @since 1.0.0
 	 *
 	 * @param WP_REST_Request $request Full data about the request.
@@ -696,16 +699,17 @@ class PressPrimer_Assignment_REST_Assignments {
 		// One delete path for REST and wp-admin: the author only while the
 		// assignment has no submissions (409), administrators always; the
 		// model fires the delete hooks.
-		$result = $assignment->delete_for_user( get_current_user_id() );
+		$remaining = $assignment->delete_batch_for_user( get_current_user_id() );
 
-		if ( is_wp_error( $result ) ) {
-			return $result;
+		if ( is_wp_error( $remaining ) ) {
+			return $remaining;
 		}
 
 		return rest_ensure_response(
 			[
-				'deleted' => true,
-				'id'      => $id,
+				'deleted'   => 0 === $remaining,
+				'id'        => $id,
+				'remaining' => $remaining,
 			]
 		);
 	}

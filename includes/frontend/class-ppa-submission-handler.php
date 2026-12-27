@@ -703,13 +703,7 @@ class PressPrimer_Assignment_Submission_Handler {
 			);
 		}
 
-		// Delete associated files (with physical file cleanup).
-		$files = $submission->get_files();
-		foreach ( $files as $file ) {
-			$file->delete();
-		}
-
-		// Delete the submission record.
+		// Delete the submission with its files.
 		$result = $submission->delete();
 
 		if ( true === $result ) {

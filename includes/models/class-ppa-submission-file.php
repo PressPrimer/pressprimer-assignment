@@ -329,18 +329,14 @@ class PressPrimer_Assignment_Submission_File extends PressPrimer_Assignment_Mode
 	 * for permission checking before serving the file.
 	 *
 	 * @since 1.0.0
+	 * @deprecated 3.0.0 Use PressPrimer_Assignment_Frontend::get_file_url(). Will be removed in 4.0.
 	 *
 	 * @return string Download URL.
 	 */
 	public function get_download_url() {
-		return add_query_arg(
-			[
-				'pressprimer_assignment_download' => 1,
-				'file_id'                         => $this->id,
-				'_wpnonce'                        => wp_create_nonce( 'pressprimer_assignment_download_' . $this->id ),
-			],
-			admin_url( 'admin-ajax.php' )
-		);
+		_deprecated_function( __METHOD__, '3.0.0', 'PressPrimer_Assignment_Frontend::get_file_url()' );
+
+		return PressPrimer_Assignment_Frontend::get_file_url( $this->id, 'download' );
 	}
 
 	/**
@@ -412,16 +408,17 @@ class PressPrimer_Assignment_Submission_File extends PressPrimer_Assignment_Mode
 		$file_id       = $this->id;
 		$submission_id = $this->submission_id;
 
-		// Attempt to delete the physical file.
 		$full_path = $this->get_full_path();
-		if ( file_exists( $full_path ) ) {
-			wp_delete_file( $full_path );
-		}
 
+		// The record goes first: an interruption then leaves a file nothing
+		// points to, never a record of a missing file.
 		$result = parent::delete();
 
-		// Fire action hook.
 		if ( true === $result ) {
+			if ( file_exists( $full_path ) ) {
+				wp_delete_file( $full_path );
+			}
+
 			/**
 			 * Fires after a submission file is deleted.
 			 *

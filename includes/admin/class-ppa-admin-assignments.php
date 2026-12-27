@@ -230,6 +230,27 @@ class PressPrimer_Assignment_Admin_Assignments {
 			<?php
 		}
 
+		if ( isset( $_GET['kept'] ) && absint( wp_unslash( $_GET['kept'] ) ) > 0 ) {
+			$count = absint( wp_unslash( $_GET['kept'] ) );
+			?>
+			<div class="notice notice-warning is-dismissible">
+				<p>
+					<?php
+					printf(
+						/* translators: %d: number of assignments that weren't deleted */
+						esc_html( _n( '%d assignment has submissions, so it wasn\'t deleted. Use its own Delete link.', '%d assignments have submissions, so they weren\'t deleted. Use the Delete link of each one.', $count, 'pressprimer-assignment' ) ),
+						(int) $count
+					);
+					?>
+				</p>
+			</div>
+			<?php
+		}
+
+		if ( isset( $_GET['confirm_delete'] ) ) {
+			$this->render_delete_notice( absint( wp_unslash( $_GET['confirm_delete'] ) ) );
+		}
+
 		if ( isset( $_GET['published'] ) && absint( wp_unslash( $_GET['published'] ) ) > 0 ) {
 			$count = absint( wp_unslash( $_GET['published'] ) );
 			?>
@@ -301,6 +322,94 @@ class PressPrimer_Assignment_Admin_Assignments {
 	}
 
 	/**
+	 * Ask whether to delete an assignment, for browsers without the list's script
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $assignment_id Assignment ID.
+	 */
+	private function render_delete_notice( $assignment_id ) {
+		$assignment = PressPrimer_Assignment_Assignment::get( $assignment_id );
+
+		if ( ! $assignment || true !== PressPrimer_Assignment_Access_Service::can_delete_assignment( $assignment, get_current_user_id() ) ) {
+			return;
+		}
+
+		$counts = PressPrimer_Assignment_Assignment::count_submissions( [ $assignment_id ] );
+		$count  = isset( $counts[ $assignment_id ] ) ? $counts[ $assignment_id ] : 0;
+
+		if ( $assignment->is_deleting() ) {
+			/* translators: %s: assignment title */
+			$text = sprintf( __( '"%s" is only partly deleted.', 'pressprimer-assignment' ), $assignment->title );
+		} elseif ( $count > 0 ) {
+			$text = sprintf(
+				/* translators: 1: assignment title, 2: number of submissions */
+				_n( 'Delete "%1$s" and its %2$s submission, with its files and grade? This can\'t be undone.', 'Delete "%1$s" and its %2$s submissions, with their files and grades? This can\'t be undone.', $count, 'pressprimer-assignment' ),
+				$assignment->title,
+				number_format_i18n( $count )
+			);
+		} else {
+			/* translators: %s: assignment title */
+			$text = sprintf( __( 'Delete "%s"? This can\'t be undone.', 'pressprimer-assignment' ), $assignment->title );
+		}
+
+		?>
+		<div class="notice notice-warning">
+			<p>
+				<?php echo esc_html( $text ); ?>
+				<a href="<?php echo esc_url( add_query_arg( 'confirmed', '1', self::get_delete_url( $assignment_id ) ) ); ?>">
+					<?php echo $assignment->is_deleting() ? esc_html__( 'Finish deleting', 'pressprimer-assignment' ) : esc_html__( 'Delete', 'pressprimer-assignment' ); ?>
+				</a>
+			</p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Get the address that deletes an assignment
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $assignment_id Assignment ID.
+	 * @return string URL with its nonce, not escaped.
+	 */
+	public static function get_delete_url( $assignment_id ) {
+		return add_query_arg(
+			[
+				'page'       => 'pressprimer-assignment-assignments',
+				'action'     => 'delete',
+				'assignment' => $assignment_id,
+				'_wpnonce'   => wp_create_nonce( 'delete-assignment_' . $assignment_id ),
+			],
+			admin_url( 'admin.php' )
+		);
+	}
+
+	/**
+	 * Enqueue the script that asks before deleting and shows the progress
+	 *
+	 * @since 3.0.0
+	 */
+	private function enqueue_list_script() {
+		$asset_file = PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'build/assignment-list.asset.php';
+
+		if ( ! file_exists( $asset_file ) ) {
+			return;
+		}
+
+		$asset = require $asset_file;
+
+		wp_enqueue_script(
+			'ppa-assignment-list',
+			PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'build/assignment-list.js',
+			array_merge( $asset['dependencies'], [ 'ppa-admin' ] ),
+			$asset['version'],
+			true
+		);
+		wp_set_script_translations( 'ppa-assignment-list', 'pressprimer-assignment', PRESSPRIMER_ASSIGNMENT_PLUGIN_PATH . 'languages' );
+	}
+
+	/**
 	 * Render admin page
 	 *
 	 * Routes to list view or edit view based on action parameter.
@@ -337,6 +446,7 @@ class PressPrimer_Assignment_Admin_Assignments {
 		}
 
 		$this->list_table->prepare_items();
+		$this->enqueue_list_script();
 
 		?>
 		<div class="wrap">
@@ -506,14 +616,22 @@ class PressPrimer_Assignment_Admin_Assignments {
 			wp_die( esc_html__( 'Assignment not found.', 'pressprimer-assignment' ) );
 		}
 
-		// The same rule and hooks as the REST route.
-		$result = $assignment->delete_for_user( get_current_user_id() );
+		$list_url = admin_url( 'admin.php?page=pressprimer-assignment-assignments' );
 
-		if ( is_wp_error( $result ) ) {
-			wp_die( esc_html( $result->get_error_message() ) );
+		// Without the list's script, a notice on the list asks first.
+		if ( empty( $_GET['confirmed'] ) ) {
+			wp_safe_redirect( add_query_arg( 'confirm_delete', $assignment_id, $list_url ) );
+			exit;
 		}
 
-		wp_safe_redirect( add_query_arg( 'deleted', '1', admin_url( 'admin.php?page=pressprimer-assignment-assignments' ) ) );
+		// The same rule, batches and hooks as the REST route.
+		$remaining = $assignment->delete_batch_for_user( get_current_user_id() );
+
+		if ( is_wp_error( $remaining ) ) {
+			wp_die( esc_html( $remaining->get_error_message() ) );
+		}
+
+		wp_safe_redirect( $remaining ? add_query_arg( 'confirm_delete', $assignment_id, $list_url ) : add_query_arg( 'deleted', '1', $list_url ) );
 		exit;
 	}
 
@@ -559,11 +677,21 @@ class PressPrimer_Assignment_Admin_Assignments {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated -- Validated above via check_admin_referer.
 		$assignment_ids = isset( $_GET['assignments'] ) ? array_map( 'absint', wp_unslash( $_GET['assignments'] ) ) : [];
 		$deleted        = 0;
+		$kept           = 0;
+
+		// The list's script asks first, then uses the REST route. This runs
+		// without it, so nothing with submissions is deleted here.
+		$counts = PressPrimer_Assignment_Assignment::count_submissions( $assignment_ids );
 
 		foreach ( $assignment_ids as $assignment_id ) {
 			$assignment = PressPrimer_Assignment_Assignment::get( $assignment_id );
 
 			if ( ! $assignment ) {
+				continue;
+			}
+
+			if ( ! empty( $counts[ $assignment_id ] ) ) {
+				++$kept;
 				continue;
 			}
 
@@ -574,7 +702,15 @@ class PressPrimer_Assignment_Admin_Assignments {
 			}
 		}
 
-		wp_safe_redirect( add_query_arg( 'deleted', $deleted, admin_url( 'admin.php?page=pressprimer-assignment-assignments' ) ) );
+		wp_safe_redirect(
+			add_query_arg(
+				[
+					'deleted' => $deleted,
+					'kept'    => $kept,
+				],
+				admin_url( 'admin.php?page=pressprimer-assignment-assignments' )
+			)
+		);
 		exit;
 	}
 
@@ -778,6 +914,14 @@ class PressPrimer_Assignment_Admin_Assignments {
 class PressPrimer_Assignment_Assignments_List_Table extends WP_List_Table {
 
 	/**
+	 * Numbers of submissions by assignment ID, without drafts
+	 *
+	 * @since 3.0.0
+	 * @var array<int, int>
+	 */
+	private $submission_counts = [];
+
+	/**
 	 * Constructor
 	 *
 	 * @since 1.0.0
@@ -940,6 +1084,8 @@ class PressPrimer_Assignment_Assignments_List_Table extends WP_List_Table {
 			}
 		}
 
+		$this->submission_counts = PressPrimer_Assignment_Assignment::count_submissions( wp_list_pluck( $this->items, 'id' ) );
+
 		// Set pagination.
 		$this->set_pagination_args(
 			[
@@ -1027,30 +1173,52 @@ class PressPrimer_Assignment_Assignments_List_Table extends WP_List_Table {
 			esc_html__( 'Duplicate', 'pressprimer-assignment' )
 		);
 
-		// Delete action.
-		$actions['delete'] = sprintf(
-			'<a href="%s" class="submitdelete" onclick="return confirm(\'%s\')">%s</a>',
-			esc_url(
-				wp_nonce_url(
-					add_query_arg(
-						[
-							'page'       => 'pressprimer-assignment-assignments',
-							'action'     => 'delete',
-							'assignment' => $item->id,
-						],
-						admin_url( 'admin.php' )
-					),
-					'delete-assignment_' . $item->id
-				)
-			),
-			esc_js( __( 'Are you sure you want to delete this assignment?', 'pressprimer-assignment' ) ),
-			esc_html__( 'Delete', 'pressprimer-assignment' )
-		);
+		$actions['delete'] = $this->get_delete_link( $item );
+
+		// The rest would fail until it's gone.
+		if ( $item->is_deleting() ) {
+			$actions = [ 'delete' => $actions['delete'] ];
+		}
 
 		// Build output.
 		$title = ! empty( $item->title ) ? esc_html( $item->title ) : '<em>' . esc_html__( '(no title)', 'pressprimer-assignment' ) . '</em>';
 
 		return sprintf( '<strong>%s</strong>%s', $title, $this->row_actions( $actions ) );
+	}
+
+	/**
+	 * Get an assignment's number of submissions, without drafts
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Assignment $item Assignment object.
+	 * @return int Count.
+	 */
+	private function get_submission_count( $item ) {
+		return isset( $this->submission_counts[ (int) $item->id ] ) ? $this->submission_counts[ (int) $item->id ] : 0;
+	}
+
+	/**
+	 * Render the link that deletes an assignment
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param PressPrimer_Assignment_Assignment $item Assignment object.
+	 * @return string Link. Its script is src/assignment-list.
+	 */
+	private function get_delete_link( $item ) {
+		$count   = $this->get_submission_count( $item );
+		$allowed = $count > 0 ? PressPrimer_Assignment_Access_Service::can_delete_assignment( $item, get_current_user_id() ) : true;
+
+		return sprintf(
+			'<a href="%s" class="submitdelete ppa-delete-assignment" data-id="%d" data-title="%s" data-submissions="%d" data-refused="%s">%s</a>',
+			esc_url( PressPrimer_Assignment_Admin_Assignments::get_delete_url( $item->id ) ),
+			(int) $item->id,
+			esc_attr( $item->title ),
+			$count,
+			esc_attr( is_wp_error( $allowed ) ? $allowed->get_error_message() : '' ),
+			$item->is_deleting() ? esc_html__( 'Finish deleting', 'pressprimer-assignment' ) : esc_html__( 'Delete', 'pressprimer-assignment' )
+		);
 	}
 
 	/**
@@ -1062,7 +1230,7 @@ class PressPrimer_Assignment_Assignments_List_Table extends WP_List_Table {
 	 * @return string Column content.
 	 */
 	public function column_submissions( $item ) {
-		$count = (int) $item->submission_count;
+		$count = $this->get_submission_count( $item );
 
 		if ( $count > 0 ) {
 			return sprintf(
@@ -1132,6 +1300,10 @@ class PressPrimer_Assignment_Assignments_List_Table extends WP_List_Table {
 			'published' => __( 'Published', 'pressprimer-assignment' ),
 			'archived'  => __( 'Archived', 'pressprimer-assignment' ),
 		];
+
+		if ( $item->is_deleting() ) {
+			return esc_html__( 'Partly deleted', 'pressprimer-assignment' );
+		}
 
 		return isset( $statuses[ $item->status ] ) ? esc_html( $statuses[ $item->status ] ) : '&#8212;';
 	}

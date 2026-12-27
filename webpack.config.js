@@ -12,6 +12,12 @@ module.exports = {
 			'assignment-editor',
 			'index.js'
 		),
+		'assignment-list': path.resolve(
+			process.cwd(),
+			'src',
+			'assignment-list',
+			'index.js'
+		),
 		editors: path.resolve( process.cwd(), 'src', 'editors', 'index.js' ),
 		'editors-loader': path.resolve(
 			process.cwd(),

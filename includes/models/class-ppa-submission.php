@@ -802,43 +802,53 @@ class PressPrimer_Assignment_Submission extends PressPrimer_Assignment_Model {
 	/**
 	 * Delete submission and associated files
 	 *
-	 * Removes submission and all associated file records.
+	 * Each file is deleted through its model, which removes it from disk and
+	 * tells add-ons.
 	 *
 	 * @since 1.0.0
+	 * @since 3.0.0 Also deletes the files from disk. The $context parameter.
 	 *
+	 * @param string $context 'delete', 'erasure' (the privacy eraser) or 'assignment' (the assignment is being deleted).
 	 * @return bool|WP_Error True on success, WP_Error on failure.
 	 */
-	public function delete() {
+	public function delete( $context = 'delete' ) {
 		// Capture data for hooks.
 		$submission_id = $this->id;
 		$assignment_id = $this->assignment_id;
 		$user_id       = $this->user_id;
 
-		// Delete associated file records.
-		global $wpdb;
-		$files_table = $wpdb->prefix . 'ppa_submission_files';
+		foreach ( $this->get_files( true ) as $file ) {
+			$result = $file->delete();
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->delete(
-			$files_table,
-			[ 'submission_id' => $this->id ],
-			[ '%d' ]
-		);
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+		}
 
 		$result = parent::delete();
 
 		// Fire action hook for addons.
 		if ( true === $result ) {
+			$assignment = 'assignment' !== $context && self::STATUS_DRAFT !== $this->status ? PressPrimer_Assignment_Assignment::get( $assignment_id ) : null;
+
+			if ( $assignment ) {
+				$assignment->update_submission_count();
+				$assignment->update_graded_count();
+			}
+
 			/**
 			 * Fires after a submission is deleted.
 			 *
 			 * @since 1.0.0
+			 * @since 3.0.0 The $context parameter.
 			 *
-			 * @param int $submission_id The submission ID.
-			 * @param int $assignment_id The assignment ID.
-			 * @param int $user_id       The user ID.
+			 * @param int    $submission_id The submission ID.
+			 * @param int    $assignment_id The assignment ID.
+			 * @param int    $user_id       The user ID.
+			 * @param string $context       'delete', 'erasure' (the privacy eraser) or 'assignment' (the assignment is being deleted).
+			 *                              Always remove everything kept for the submission when it's 'erasure'.
 			 */
-			do_action( 'pressprimer_assignment_submission_deleted', $submission_id, $assignment_id, $user_id );
+			do_action( 'pressprimer_assignment_submission_deleted', $submission_id, $assignment_id, $user_id, $context );
 		}
 
 		return $result;

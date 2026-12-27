@@ -23,6 +23,32 @@ import {
 import ProgressDots from './ProgressDots';
 
 /**
+ * A text to copy, which can also be selected
+ *
+ * @param {Object}   props            Component props.
+ * @param {string}   props.value      Text.
+ * @param {string}   props.label      Label for screen readers.
+ * @param {string}   props.buttonText Text on the button.
+ * @param {boolean}  props.isCopied   Whether it was just copied.
+ * @param {Function} props.onCopy     Called with the text.
+ */
+const CopyField = ( { value, label, buttonText, isCopied, onCopy } ) => (
+	<div className="ppa-onboarding-page-url">
+		<Input
+			readOnly
+			value={ value }
+			onFocus={ ( e ) => e.target.select() }
+			aria-label={ label }
+		/>
+		<Button icon={ <CopyOutlined /> } onClick={ () => onCopy( value ) }>
+			{ isCopied
+				? __( 'Copied!', 'pressprimer-assignment' )
+				: buttonText }
+		</Button>
+	</div>
+);
+
+/**
  * PageCreateModal Component
  *
  * @param {Object}      props              Component props.
@@ -53,6 +79,10 @@ const PageCreateModal = ( {
 
 	const data = window.pressprimerAssignmentOnboardingData || {};
 	const lms = data.lms || {};
+	const canPublishPages = !! data.canPublishPages;
+	const blockCode = `<!-- wp:pressprimer-assignment/assignment {"assignmentId":${ Number(
+		assignmentId
+	) }} /-->`;
 	const mascotUrl = data.pluginUrl
 		? data.pluginUrl + 'assets/images/celebration-mascot.png'
 		: '';
@@ -128,16 +158,34 @@ const PageCreateModal = ( {
 	};
 
 	/**
-	 * Copy the page URL to the clipboard
+	 * Copy the page URL, or the block, to the clipboard
+	 *
+	 * @param {string} text Text to copy.
 	 */
-	const handleCopy = async () => {
+	const handleCopy = async ( text ) => {
 		try {
-			await window.navigator.clipboard.writeText( pageUrl );
+			await window.navigator.clipboard.writeText( text );
 			setCopied( true );
 			setTimeout( () => setCopied( false ), 2000 );
 		} catch ( e ) {
-			// Clipboard unavailable — the URL stays selectable in the input.
+			// Clipboard unavailable — the text stays selectable in the input.
 		}
+	};
+
+	const getIntro = () => {
+		if ( ! assignmentId ) {
+			return __(
+				'Save your assignment first — then come back to this step to put it on a page.',
+				'pressprimer-assignment'
+			);
+		}
+
+		return canPublishPages
+			? content
+			: __(
+					'Your assignment is published. Students submit from a page on your site. Ask an administrator to add this assignment to a page, or copy its block.',
+					'pressprimer-assignment'
+			  );
 	};
 
 	/**
@@ -200,12 +248,7 @@ const PageCreateModal = ( {
 
 				{ ! pageUrl && (
 					<p className="ppa-onboarding-modal__content">
-						{ assignmentId
-							? content
-							: __(
-									'Save your assignment first — then come back to this step to put it on a page.',
-									'pressprimer-assignment'
-							  ) }
+						{ getIntro() }
 					</p>
 				) }
 
@@ -232,7 +275,23 @@ const PageCreateModal = ( {
 					/>
 				) }
 
-				{ ! pageUrl && (
+				{ ! pageUrl && ! canPublishPages && assignmentId && (
+					<CopyField
+						value={ blockCode }
+						label={ __(
+							'Assignment block',
+							'pressprimer-assignment'
+						) }
+						buttonText={ __(
+							'Copy block',
+							'pressprimer-assignment'
+						) }
+						isCopied={ copied }
+						onCopy={ handleCopy }
+					/>
+				) }
+
+				{ ! pageUrl && canPublishPages && (
 					<div className="ppa-onboarding-modal__actions">
 						<Button
 							type="primary"
@@ -273,25 +332,19 @@ const PageCreateModal = ( {
 							</Button>
 						</div>
 
-						<div className="ppa-onboarding-page-url">
-							<Input
-								readOnly
-								value={ pageUrl }
-								onFocus={ ( e ) => e.target.select() }
-								aria-label={ __(
-									'Assignment page URL',
-									'pressprimer-assignment'
-								) }
-							/>
-							<Button
-								icon={ <CopyOutlined /> }
-								onClick={ handleCopy }
-							>
-								{ copied
-									? __( 'Copied!', 'pressprimer-assignment' )
-									: __( 'Copy', 'pressprimer-assignment' ) }
-							</Button>
-						</div>
+						<CopyField
+							value={ pageUrl }
+							label={ __(
+								'Assignment page URL',
+								'pressprimer-assignment'
+							) }
+							buttonText={ __(
+								'Copy',
+								'pressprimer-assignment'
+							) }
+							isCopied={ copied }
+							onCopy={ handleCopy }
+						/>
 					</>
 				) }
 

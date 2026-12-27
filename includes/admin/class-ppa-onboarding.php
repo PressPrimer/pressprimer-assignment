@@ -472,20 +472,21 @@ class PressPrimer_Assignment_Onboarding {
 		}
 
 		return [
-			'state'         => $this->get_onboarding_state(),
-			'nonce'         => wp_create_nonce( 'pressprimer_assignment_onboarding' ),
-			'ajaxUrl'       => admin_url( 'admin-ajax.php' ),
-			'restNonce'     => wp_create_nonce( 'wp_rest' ),
-			'relaunchUrl'   => self::get_relaunch_url(),
-			'templates'     => $templates,
-			'templateNonce' => wp_create_nonce( 'pressprimer_assignment_setup_template' ),
+			'state'           => $this->get_onboarding_state(),
+			'nonce'           => wp_create_nonce( 'pressprimer_assignment_onboarding' ),
+			'ajaxUrl'         => admin_url( 'admin-ajax.php' ),
+			'restNonce'       => wp_create_nonce( 'wp_rest' ),
+			'relaunchUrl'     => self::get_relaunch_url(),
+			'templates'       => $templates,
+			'templateNonce'   => wp_create_nonce( 'pressprimer_assignment_setup_template' ),
+			'canPublishPages' => current_user_can( 'publish_pages' ),
 			// Runtime detection only — nothing about the site's LMS is
 			// ever stored (the tour collects no data).
-			'lms'           => [
+			'lms'             => [
 				'learndash' => defined( 'LEARNDASH_VERSION' ),
 				'tutorlms'  => defined( 'TUTOR_VERSION' ),
 			],
-			'docsUrl'       => class_exists( 'PressPrimer_Assignment_Upgrade_Page' )
+			'docsUrl'         => class_exists( 'PressPrimer_Assignment_Upgrade_Page' )
 				? PressPrimer_Assignment_Upgrade_Page::utm_url(
 					'https://pressprimer.com/knowledge-base/pressprimer-assignment/',
 					'onboarding-docs',
@@ -495,7 +496,7 @@ class PressPrimer_Assignment_Onboarding {
 			// The 011 email ask on the finish stop. Eligibility is
 			// resolved server-side: skipped silently once the user has
 			// answered anywhere or when the intake is disabled.
-			'emailOptin'    => [
+			'emailOptin'      => [
 				'eligible'   => class_exists( 'PressPrimer_Assignment_Email_Optin_Service' )
 					&& PressPrimer_Assignment_Email_Optin_Service::is_eligible( get_current_user_id(), 'wizard' ),
 				'privacyUrl' => 'https://pressprimer.com/privacy-policy/',
@@ -504,15 +505,15 @@ class PressPrimer_Assignment_Onboarding {
 			// and admin-only (the gate lives in the service, which also
 			// yields to a due review prompt); it additionally waits out a
 			// pending What's New wave — one ask per moment, never stack.
-			'milestone'     => [
+			'milestone'       => [
 				'eligible' => class_exists( 'PressPrimer_Assignment_Email_Optin_Service' )
 					&& PressPrimer_Assignment_Email_Optin_Service::milestone_reached()
 					&& PressPrimer_Assignment_Email_Optin_Service::is_eligible( get_current_user_id(), 'milestone' )
 					&& ! PressPrimer_Assignment_Email_Optin_Service::whats_new_visible( get_current_user_id() ),
 			],
-			'isAdmin'       => current_user_can( 'manage_options' ),
-			'pluginUrl'     => PRESSPRIMER_ASSIGNMENT_PLUGIN_URL,
-			'urls'          => [
+			'isAdmin'         => current_user_can( 'manage_options' ),
+			'pluginUrl'       => PRESSPRIMER_ASSIGNMENT_PLUGIN_URL,
+			'urls'            => [
 				'dashboard'     => admin_url( 'admin.php?page=pressprimer-assignment' ),
 				'assignments'   => admin_url( 'admin.php?page=pressprimer-assignment-assignments' ),
 				'newAssignment' => admin_url( 'admin.php?page=pressprimer-assignment-assignments&action=new' ),
@@ -522,7 +523,7 @@ class PressPrimer_Assignment_Onboarding {
 				'reports'       => admin_url( 'admin.php?page=pressprimer-assignment-reports' ),
 				'settings'      => admin_url( 'admin.php?page=pressprimer-assignment-settings' ),
 			],
-			'i18n'          => [
+			'i18n'            => [
 				'pluginName'  => $plugin_name,
 				'welcomeBack' => __( 'Welcome back! Let\'s continue the tour.', 'pressprimer-assignment' ),
 			],
@@ -693,6 +694,10 @@ class PressPrimer_Assignment_Onboarding {
 
 		if ( ! $this->user_can_use_wizard() ) {
 			wp_send_json_error( [ 'message' => __( 'Permission denied.', 'pressprimer-assignment' ) ] );
+		}
+
+		if ( ! current_user_can( 'publish_pages' ) ) {
+			wp_send_json_error( [ 'message' => __( 'You can\'t publish pages. Ask an administrator to add this assignment to a page.', 'pressprimer-assignment' ) ] );
 		}
 
 		$assignment_id = isset( $_POST['assignment_id'] ) ? absint( wp_unslash( $_POST['assignment_id'] ) ) : 0;

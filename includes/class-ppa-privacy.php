@@ -290,7 +290,6 @@ class PressPrimer_Assignment_Privacy {
 		delete_user_meta( $user->ID, PressPrimer_Assignment_REST_My_Submissions::LAST_SEEN_META );
 
 		$submissions_table = $wpdb->prefix . 'ppa_submissions';
-		$files_table       = $wpdb->prefix . 'ppa_submission_files';
 		$items_removed     = 0;
 
 		// Get the next batch of submissions for this user. Every batch is
@@ -299,7 +298,7 @@ class PressPrimer_Assignment_Privacy {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		$submissions = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id, assignment_id FROM {$submissions_table}
+				"SELECT id FROM {$submissions_table}
 				WHERE user_id = %d
 				ORDER BY id ASC
 				LIMIT %d",
@@ -317,57 +316,29 @@ class PressPrimer_Assignment_Privacy {
 			];
 		}
 
-		$upload_dir  = wp_upload_dir();
-		$upload_base = trailingslashit( $upload_dir['basedir'] );
+		$is_failed = false;
 
-		foreach ( $submissions as $submission ) {
-			// Get files for this submission.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$files = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT id, file_path FROM {$files_table}
-					WHERE submission_id = %d",
-					$submission->id
-				)
-			);
+		foreach ( $submissions as $row ) {
+			$submission = PressPrimer_Assignment_Submission::get( (int) $row->id );
 
-			// Delete physical files.
-			foreach ( $files as $file ) {
-				$full_path = $upload_base . $file->file_path;
-				if ( file_exists( $full_path ) ) {
-					wp_delete_file( $full_path );
-				}
+			// The hooks let add-ons remove what they keep for the submission
+			// and its files.
+			if ( $submission && true !== $submission->delete( 'erasure' ) ) {
+				$is_failed = true;
+				continue;
 			}
-
-			// Delete file database records.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->delete(
-				$files_table,
-				[ 'submission_id' => $submission->id ],
-				[ '%d' ]
-			);
-
-			// Let add-ons remove what they keep per file (annotations,
-			// watermarked copies).
-			foreach ( $files as $file ) {
-				/** This action is documented in includes/models/class-ppa-submission-file.php */
-				do_action( 'pressprimer_assignment_file_deleted', (int) $file->id, (int) $submission->id );
-			}
-
-			// Delete the submission record.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->delete(
-				$submissions_table,
-				[ 'id' => $submission->id ],
-				[ '%d' ]
-			);
-
-			// Let add-ons remove what they keep per submission (rubric
-			// grades, AI suggestions, plagiarism results).
-			/** This action is documented in includes/models/class-ppa-submission.php */
-			do_action( 'pressprimer_assignment_submission_deleted', (int) $submission->id, (int) $submission->assignment_id, (int) $user->ID );
 
 			++$items_removed;
+		}
+
+		// The next request would read the same submissions again, without end.
+		if ( $is_failed ) {
+			return [
+				'items_removed'  => (bool) $items_removed,
+				'items_retained' => true,
+				'messages'       => [ __( 'Some assignment submissions couldn\'t be deleted. Try again.', 'pressprimer-assignment' ) ],
+				'done'           => true,
+			];
 		}
 
 		// Check if there are more records.

@@ -25,6 +25,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 
 	/**
+	 * Option that marks a partly deleted assignment, followed by its ID.
+	 * REST_My_Submissions reads it in its queries.
+	 */
+	const DELETING_OPTION_PREFIX = 'pressprimer_assignment_deleting_';
+
+	/**
+	 * Submissions deleted per request when an assignment is
+	 */
+	const DELETE_BATCH_SIZE = 25;
+
+	/**
 	 * Assignment UUID
 	 *
 	 * @since 1.0.0
@@ -405,6 +416,14 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 	 * @return bool|WP_Error True on success, WP_Error on failure.
 	 */
 	public function save() {
+		if ( $this->id && $this->is_deleting() ) {
+			return new WP_Error(
+				'pressprimer_assignment_deleting',
+				__( 'This assignment is being deleted, so it can\'t be changed.', 'pressprimer-assignment' ),
+				[ 'status' => 409 ]
+			);
+		}
+
 		// Cross-field validation on the live instance. The REST update
 		// path skips validate_data(), so this guards updates as well as
 		// any non-REST save() call. Both fields exist as properties on
@@ -1232,18 +1251,45 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 	}
 
 	/**
-	 * Delete this assignment as a user
+	 * Delete the assignment with everything submitted to it, as a user
 	 *
-	 * The one delete path for REST and wp-admin: applies the access
-	 * service's rule (an author only while there are no submissions
-	 * other than drafts) and always fires the delete hooks.
+	 * Runs until everything is gone. Where a request could time out, use
+	 * delete_batch_for_user().
 	 *
 	 * @since 3.0.0
 	 *
-	 * @param int $user_id User deleting the assignment.
-	 * @return true|WP_Error True on success, or a WP_Error with a status (403, 409 or 500).
+	 * @param int $user_id User deleting it.
+	 * @return true|WP_Error True when it's deleted, WP_Error (403, 409 or 500) otherwise.
 	 */
 	public function delete_for_user( $user_id ) {
+		do {
+			$remaining = $this->delete_batch_for_user( $user_id );
+
+			if ( is_wp_error( $remaining ) ) {
+				return $remaining;
+			}
+		} while ( $remaining > 0 );
+
+		return true;
+	}
+
+	/**
+	 * Delete the next batch of the assignment's submissions, as a user
+	 *
+	 * Call it until it returns 0: the assignment itself goes with the last
+	 * batch. The first call makes it a draft, so nothing new comes in, and
+	 * marks it. If the calls stop halfway, the next one goes on where they
+	 * stopped.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int $user_id User deleting it.
+	 * @param int $limit   Submissions to delete.
+	 * @return int|WP_Error How many submissions are left, or WP_Error (403, 409 or 500).
+	 */
+	public function delete_batch_for_user( $user_id, $limit = self::DELETE_BATCH_SIZE ) {
+		global $wpdb;
+
 		$allowed = PressPrimer_Assignment_Access_Service::can_delete_assignment( $this, absint( $user_id ) );
 
 		if ( is_wp_error( $allowed ) ) {
@@ -1260,15 +1306,52 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 
 		$id    = (int) $this->id;
 		$title = $this->title;
+		$table = $wpdb->prefix . 'ppa_submissions';
 
-		/**
-		 * Fires before an assignment is deleted.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param PressPrimer_Assignment_Assignment $assignment The assignment being deleted.
-		 */
-		do_action( 'pressprimer_assignment_before_delete', $this );
+		if ( ! $this->is_deleting() ) {
+			/**
+			 * Fires before an assignment and its submissions are deleted.
+			 *
+			 * @since 1.0.0
+			 *
+			 * @param PressPrimer_Assignment_Assignment $assignment The assignment being deleted.
+			 */
+			do_action( 'pressprimer_assignment_before_delete', $this );
+
+			update_option( self::DELETING_OPTION_PREFIX . $id, time(), false );
+
+			// Not save(): this isn't an edit, and old settings that no longer
+			// validate must not stop it.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update( $wpdb->prefix . 'ppa_assignments', [ 'status' => 'draft' ], [ 'id' => $id ], [ '%s' ], [ '%d' ] );
+			$this->set_stored_value( 'status', 'draft' );
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$submission_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT id FROM {$table} WHERE assignment_id = %d ORDER BY id ASC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
+				$id,
+				max( 1, absint( $limit ) )
+			)
+		);
+
+		foreach ( $submission_ids as $submission_id ) {
+			$submission = PressPrimer_Assignment_Submission::get( (int) $submission_id );
+			$result     = $submission ? $submission->delete( 'assignment' ) : true;
+
+			if ( is_wp_error( $result ) ) {
+				$result->add_data( [ 'status' => 500 ] );
+				return $result;
+			}
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$remaining = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE assignment_id = %d", $id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
+
+		if ( $remaining > 0 ) {
+			return $remaining;
+		}
 
 		$result = $this->delete();
 
@@ -1276,6 +1359,8 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 			$result->add_data( [ 'status' => 500 ] );
 			return $result;
 		}
+
+		delete_option( self::DELETING_OPTION_PREFIX . $id );
 
 		/**
 		 * Fires after an assignment is deleted.
@@ -1301,7 +1386,51 @@ class PressPrimer_Assignment_Assignment extends PressPrimer_Assignment_Model {
 			PressPrimer_Assignment_Statistics_Service::clear_all_caches();
 		}
 
-		return true;
+		return 0;
+	}
+
+	/**
+	 * Whether the assignment is partly deleted
+	 *
+	 * It can't be edited or published then, and learners don't see it.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @return bool True from the first batch until it's gone.
+	 */
+	public function is_deleting() {
+		return (bool) get_option( self::DELETING_OPTION_PREFIX . (int) $this->id );
+	}
+
+	/**
+	 * Count the submissions of several assignments, without drafts
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param int[] $assignment_ids Assignment IDs.
+	 * @return array<int, int> Counts by assignment ID. Those with none aren't in it.
+	 */
+	public static function count_submissions( array $assignment_ids ) {
+		global $wpdb;
+
+		$assignment_ids = array_values( array_filter( array_map( 'absint', $assignment_ids ) ) );
+
+		if ( ! $assignment_ids ) {
+			return [];
+		}
+
+		$table        = $wpdb->prefix . 'ppa_submissions';
+		$placeholders = implode( ', ', array_fill( 0, count( $assignment_ids ), '%d' ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT assignment_id, COUNT(*) AS total FROM {$table} WHERE status != 'draft' AND assignment_id IN ( {$placeholders} ) GROUP BY assignment_id", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Table name from $wpdb->prefix, one %d per ID.
+				$assignment_ids
+			)
+		);
+
+		return array_map( 'intval', wp_list_pluck( (array) $rows, 'total', 'assignment_id' ) );
 	}
 
 	/**

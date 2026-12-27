@@ -508,13 +508,8 @@ class PressPrimer_Assignment_Frontend {
 			true
 		);
 
-		wp_enqueue_script(
-			'ppa-document-viewer',
-			PRESSPRIMER_ASSIGNMENT_PLUGIN_URL . 'assets/js/document-viewer.js',
-			[ 'jquery' ],
-			$version,
-			true
-		);
+		// Empty since 3.0, for a theme that has it as a dependency. Remove in 4.0.
+		wp_register_script( 'ppa-document-viewer', false, [], $version, true );
 
 		$this->localize_scripts();
 	}

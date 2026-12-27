@@ -59,7 +59,12 @@ class PressPrimer_Assignment_Submissions_Renderer {
 		$items = [];
 		foreach ( $submissions as $submission ) {
 			$assignment = $submission->get_assignment();
-			$title      = $assignment ? $assignment->title : __( 'Unknown Assignment', 'pressprimer-assignment' );
+
+			if ( $assignment && $assignment->is_deleting() ) {
+				continue;
+			}
+
+			$title = $assignment ? $assignment->title : __( 'Unknown Assignment', 'pressprimer-assignment' );
 
 			// Determine the submission date.
 			$date_value = ! empty( $submission->submitted_at ) ? $submission->submitted_at : $submission->created_at;

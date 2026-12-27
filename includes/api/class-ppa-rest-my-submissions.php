@@ -234,7 +234,8 @@ class PressPrimer_Assignment_REST_My_Submissions {
 		if (
 			! $assignment ||
 			(int) $submission->user_id !== get_current_user_id() ||
-			PressPrimer_Assignment_Submission::STATUS_DRAFT === $submission->status
+			PressPrimer_Assignment_Submission::STATUS_DRAFT === $submission->status ||
+			$assignment->is_deleting()
 		) {
 			return new WP_Error(
 				'pressprimer_assignment_submission_not_found',
@@ -346,6 +347,7 @@ class PressPrimer_Assignment_REST_My_Submissions {
 				"SELECT s.* FROM {$submissions} s
 				INNER JOIN {$assignments} a ON a.id = s.assignment_id
 				WHERE s.user_id = %d AND s.status IN ( %s, %s, %s, %s ) AND ( 0 = %d OR s.assignment_id = %d )
+				AND NOT EXISTS ( SELECT 1 FROM {$wpdb->options} o WHERE o.option_name = CONCAT( 'pressprimer_assignment_deleting_', a.id ) )
 				ORDER BY s.submitted_at ASC, s.id ASC
 				LIMIT %d OFFSET %d",
 				$user_id,
@@ -363,6 +365,7 @@ class PressPrimer_Assignment_REST_My_Submissions {
 				"SELECT s.* FROM {$submissions} s
 				INNER JOIN {$assignments} a ON a.id = s.assignment_id
 				WHERE s.user_id = %d AND s.status IN ( %s, %s, %s, %s ) AND ( 0 = %d OR s.assignment_id = %d )
+				AND NOT EXISTS ( SELECT 1 FROM {$wpdb->options} o WHERE o.option_name = CONCAT( 'pressprimer_assignment_deleting_', a.id ) )
 				ORDER BY s.submitted_at DESC, s.id DESC
 				LIMIT %d OFFSET %d",
 				$user_id,
@@ -400,7 +403,8 @@ class PressPrimer_Assignment_REST_My_Submissions {
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM {$submissions} s
 				INNER JOIN {$assignments} a ON a.id = s.assignment_id
-				WHERE s.user_id = %d AND s.status IN ( %s, %s, %s, %s ) AND ( 0 = %d OR s.assignment_id = %d )",
+				WHERE s.user_id = %d AND s.status IN ( %s, %s, %s, %s ) AND ( 0 = %d OR s.assignment_id = %d )
+				AND NOT EXISTS ( SELECT 1 FROM {$wpdb->options} o WHERE o.option_name = CONCAT( 'pressprimer_assignment_deleting_', a.id ) )",
 				$user_id,
 				$statuses[0],
 				$statuses[1],
@@ -432,7 +436,8 @@ class PressPrimer_Assignment_REST_My_Submissions {
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM {$submissions} s
 				INNER JOIN {$assignments} a ON a.id = s.assignment_id
-				WHERE s.user_id = %d AND s.status = %s AND s.returned_at >= %s AND s.returned_at < %s",
+				WHERE s.user_id = %d AND s.status = %s AND s.returned_at >= %s AND s.returned_at < %s
+				AND NOT EXISTS ( SELECT 1 FROM {$wpdb->options} o WHERE o.option_name = CONCAT( 'pressprimer_assignment_deleting_', a.id ) )",
 				$user_id,
 				PressPrimer_Assignment_Submission::STATUS_RETURNED,
 				$from,
@@ -460,6 +465,7 @@ class PressPrimer_Assignment_REST_My_Submissions {
 				"SELECT DISTINCT a.id, a.title FROM {$assignments} a
 				INNER JOIN {$submissions} s ON s.assignment_id = a.id
 				WHERE s.user_id = %d AND s.status != %s
+				AND NOT EXISTS ( SELECT 1 FROM {$wpdb->options} o WHERE o.option_name = CONCAT( 'pressprimer_assignment_deleting_', a.id ) )
 				ORDER BY a.title ASC, a.id ASC",
 				$user_id,
 				PressPrimer_Assignment_Submission::STATUS_DRAFT
