@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name:       PressPrimer Assignment
- * Plugin URI:        https://pressprimer.com/assignment
+ * Plugin URI:        https://pressprimer.com/pressprimer-assignment/
  * Description:       Comprehensive assignment management for WordPress educators.
  * Version:           3.0.0-dev
  * Requires at least: 6.4
