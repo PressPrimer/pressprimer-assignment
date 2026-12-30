@@ -142,6 +142,42 @@ class PressPrimer_Assignment_Content_Utils {
 	}
 
 	/**
+	 * Protect what a learner wrote from WordPress's later passes over a page.
+	 *
+	 * After a block has rendered, the_content still runs shortcodes and changes
+	 * quotes and dashes in its output. Without this, a learner could run any of
+	 * the site's shortcodes, and a saved draft would come back changed.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string $html HTML with a learner's content.
+	 * @return string The same HTML, with square brackets as entities.
+	 */
+	public static function protect_learner_content( $html ) {
+		if ( ! has_filter( 'no_texturize_tags', [ __CLASS__, 'keep_textareas' ] ) ) {
+			add_filter( 'no_texturize_tags', [ __CLASS__, 'keep_textareas' ] );
+		}
+
+		// With the zero: do_shortcode() turns '&#91;' back into '[', and some
+		// LMS layouts run the_content twice.
+		return str_replace( [ '[', ']' ], [ '&#091;', '&#093;' ], $html );
+	}
+
+	/**
+	 * Leave text fields out of WordPress's typographic changes.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param string[] $tags Tags whose content stays as it is.
+	 * @return string[] Tags.
+	 */
+	public static function keep_textareas( $tags ) {
+		$tags[] = 'textarea';
+
+		return $tags;
+	}
+
+	/**
 	 * Whether the_content is running for something other than the page body.
 	 *
 	 * WordPress builds automatic excerpts by running the_content, and SEO and

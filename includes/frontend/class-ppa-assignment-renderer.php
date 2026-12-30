@@ -561,7 +561,7 @@ class PressPrimer_Assignment_Assignment_Renderer {
 			}
 		}
 
-		return ob_get_clean();
+		return PressPrimer_Assignment_Content_Utils::protect_learner_content( ob_get_clean() );
 	}
 
 	/**
@@ -697,7 +697,7 @@ class PressPrimer_Assignment_Assignment_Renderer {
 			include $template_path;
 		}
 
-		return ob_get_clean();
+		return PressPrimer_Assignment_Content_Utils::protect_learner_content( ob_get_clean() );
 	}
 
 	/**
