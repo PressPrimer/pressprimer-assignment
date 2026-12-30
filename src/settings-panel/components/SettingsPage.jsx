@@ -25,6 +25,7 @@ import {
 	ExperimentOutlined,
 	FileSearchOutlined,
 	KeyOutlined,
+	LockOutlined,
 	TeamOutlined,
 	FileProtectOutlined,
 } from '@ant-design/icons';
@@ -59,6 +60,7 @@ const ADDON_ICONS = {
 	// icons in this nav are a defect.
 	license: <KeyOutlined />,
 	groups: <TeamOutlined />,
+	'dashboard-access': <LockOutlined />,
 	watermarking: <FileProtectOutlined />,
 	default: <SettingOutlined />,
 };
