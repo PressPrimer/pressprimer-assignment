@@ -158,9 +158,9 @@ class PressPrimer_Assignment_Content_Utils {
 			add_filter( 'no_texturize_tags', [ __CLASS__, 'keep_textareas' ] );
 		}
 
-		// With the zero: do_shortcode() turns '&#91;' back into '[', and some
-		// LMS layouts run the_content twice.
-		return str_replace( [ '[', ']' ], [ '&#091;', '&#093;' ], $html );
+		// In hexadecimal: do_shortcode() turns '&#91;' back into '[', wp_kses()
+		// turns '&#091;' into '&#91;', and some lessons go through both twice.
+		return str_replace( [ '[', ']' ], [ '&#x5B;', '&#x5D;' ], $html );
 	}
 
 	/**
