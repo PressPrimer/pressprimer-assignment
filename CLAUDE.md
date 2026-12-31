@@ -611,6 +611,7 @@ Format strings decide how a date *looks*; storage conventions decide whether it 
 | `created_at`, `updated_at`, `uploaded_at` (any table) | **Database server clock** — UTC on most hosts, NOT guaranteed | MySQL `DEFAULT CURRENT_TIMESTAMP` |
 | `regraded_at` in a submission's `meta_json` | UTC | `current_time( 'mysql', true )` |
 | `pressprimer_assignment_dashboard_last_seen` user meta | UTC | `current_time( 'mysql', true )` |
+| `ppa_comment_bank.last_used_at` (Educator's table) | UTC | `current_time( 'mysql', true )` |
 | Unix timestamps in meta (e.g. `cleanup_attachments_pruned_at`) | Absolute (time zone–free) | `time()` |
 | `pressprimer_assignment_due_date_for_user` filter value | UTC — a contract; addons convert *into* it | — |
 
